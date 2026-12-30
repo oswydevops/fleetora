@@ -1,0 +1,104 @@
+# En cada push a main: comprueba la app, compila el APK firmado y lo publica
+# en los releases de oswydevops/fleetorareleases.
+#
+# Secretos necesarios (Settings > Secrets and variables > Actions):
+#   ANDROID_KEYSTORE_BASE64  android/fleetora.jks en base64
+#   ANDROID_KEY_PROPERTIES   contenido de android/key.properties
+#   RELEASES_TOKEN           token con permiso Contents: write en fleetorareleases
+name: Publicar release
+
+on:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+env:
+  REPO_RELEASES: oswydevops/fleetorareleases
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - name: Comprobar que están los secretos
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PROPIEDADES: ${{ secrets.ANDROID_KEY_PROPERTIES }}
+          TOKEN: ${{ secrets.RELEASES_TOKEN }}
+        run: |
+          falta=0
+          [ -n "$KEYSTORE" ] || { echo "::error::Falta el secreto ANDROID_KEYSTORE_BASE64"; falta=1; }
+          [ -n "$PROPIEDADES" ] || { echo "::error::Falta el secreto ANDROID_KEY_PROPERTIES"; falta=1; }
+          [ -n "$TOKEN" ] || { echo "::error::Falta el secreto RELEASES_TOKEN"; falta=1; }
+          exit $falta
+
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+
+      - uses: actions/setup-java@d1374f8ac74474200d16ef8ecee22c7ae7a51880 # v6.3.0
+        with:
+          distribution: temurin
+          java-version: '25'
+
+      - uses: subosito/flutter-action@65e5822761c45b7f5db6a348c78e39e77e3ff2dc # v2.24.0
+        with:
+          channel: stable
+          flutter-version: 3.50.1
+          cache: true
+
+      - run: flutter pub get --enforce-lockfile
+      - run: flutter analyze
+      - run: flutter test
+
+      # El número de compilación sube en cada push: así Android acepta actualizar la app.
+      - name: Calcular la versión
+        run: |
+          nombre=$(sed -nE 's/^version: *([0-9.]+).*/\1/p' pubspec.yaml)
+          numero=$((GITHUB_RUN_NUMBER + 1))
+          echo "NOMBRE=$nombre" >> "$GITHUB_ENV"
+          echo "NUMERO=$numero" >> "$GITHUB_ENV"
+          echo "ETIQUETA=v$nombre-$numero" >> "$GITHUB_ENV"
+
+      - name: Preparar la firma
+        env:
+          KEYSTORE: ${{ secrets.ANDROID_KEYSTORE_BASE64 }}
+          PROPIEDADES: ${{ secrets.ANDROID_KEY_PROPERTIES }}
+        run: |
+          printf '%s' "$KEYSTORE" | base64 --decode > android/fleetora.jks
+          printf '%s\n' "$PROPIEDADES" > android/key.properties
+
+      - run: flutter build apk --release --build-name="$NOMBRE" --build-number="$NUMERO"
+
+      - name: Comprobar la firma del APK
+        run: |
+          apksigner=$(ls -d "$ANDROID_HOME"/build-tools/*/apksigner | sort -V | tail -1)
+          "$apksigner" verify build/app/outputs/flutter-apk/fleetora-beta.apk
+
+      - name: Publicar en fleetorareleases
+        env:
+          GH_TOKEN: ${{ secrets.RELEASES_TOKEN }}
+          CAMBIOS: ${{ github.event.head_commit.message }}
+        run: |
+          apk=build/app/outputs/flutter-apk/fleetora-beta.apk
+
+          # GitHub no admite releases en un repositorio vacío: la primera vez se crea un README.
+          if ! gh api "repos/$REPO_RELEASES/commits?per_page=1" --silent 2>/dev/null; then
+            texto=$(printf '# Fleetora\n\nDescargas de la app para Android en la sección Releases.\n' | base64 -w0)
+            gh api -X PUT "repos/$REPO_RELEASES/contents/README.md" \
+              -f message="docs: crear README" -f content="$texto" --silent
+          fi
+
+          # Si se repite una ejecución, el release ya existe: solo se reemplaza el APK.
+          if gh release view "$ETIQUETA" --repo "$REPO_RELEASES" >/dev/null 2>&1; then
+            gh release upload "$ETIQUETA" "$apk" --repo "$REPO_RELEASES" --clobber
+          else
+            gh release create "$ETIQUETA" "$apk" --repo "$REPO_RELEASES" --latest \
+              --title "Fleetora $NOMBRE ($NUMERO)" --notes "$CAMBIOS"
+          fi
+
+      - name: Borrar la firma
+        if: always()
+        run: rm -f android/fleetora.jks android/key.properties
