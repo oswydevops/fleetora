@@ -8,20 +8,22 @@ import '../../tema.dart';
 import '../../widgets/barras.dart';
 import '../../widgets/comunes.dart';
 import '../../widgets/tarjeta_viaje.dart';
+import '../avisos.dart';
+import 'perfil.dart';
 import 'reportes.dart';
 import 'viaje.dart';
 
 class ChInicio extends StatelessWidget {
   const ChInicio({super.key});
 
-  /// "TRK-204 · Volvo FH · Martes 8 dic", o la empresa si no tiene camión habitual.
-  String _subtitulo() {
+  /// "TRK-204 · Volvo FH · mar, 8 dic", o la empresa si no tiene camión habitual.
+  String _subtitulo(BuildContext context) {
     final matricula = almacen.choferActual.camionHabitual;
     final camion = almacen.camiones.where((c) => c.matricula == matricula).firstOrNull;
     final inicio = camion == null
         ? (cuentas.empresaActual?.nombre ?? '')
         : '${camion.matricula} · ${camion.marca} ${camion.modelo}';
-    return '$inicio · ${tr('Martes 8 dic')}';
+    return '$inicio · ${fechaHoy(context)}';
   }
 
   @override
@@ -29,11 +31,8 @@ class ChInicio extends StatelessWidget {
     escucharIdioma(context);
     return Pantalla(
       titulo: tr('Hola, {nombre}', {'nombre': almacen.choferActual.nombre}),
-      subtitulo: _subtitulo(),
-      accion: BotonRedondo(Icons.notifications_none, () {
-        final nuevo = almacen.viajesDelChofer.where((v) => v.estado == EstadoViaje.asignado).firstOrNull;
-        nuevo == null ? aviso(context, 'No tienes notificaciones nuevas') : abrir(context, ChAsignacion(nuevo.codigo));
-      }, etiqueta: 'Notificaciones'),
+      subtitulo: _subtitulo(context),
+      accion: const Campana(),
       barra: const BarraChofer(0),
       contenido: (context) {
         final mios = almacen.viajesDelChofer.where((v) => !v.archivado).toList();
@@ -46,15 +45,18 @@ class ChInicio extends StatelessWidget {
           ),
         );
         return [
-          const Tarjeta(
-            child: Row(
-              spacing: 10,
-              children: [
-                Etiqueta('En línea', C.verde),
-                Expanded(child: TextoGris('GPS compartiendo cada 20 s')),
-              ],
+          if (almacen.nube != null)
+            EstadoConexion(alTocar: () => abrir(context, const ChSinConexion()))
+          else
+            const Tarjeta(
+              child: Row(
+                spacing: 10,
+                children: [
+                  Etiqueta('En línea', C.verde),
+                  Expanded(child: TextoGris('GPS compartiendo cada 20 s')),
+                ],
+              ),
             ),
-          ),
           Row(
             spacing: 10,
             children: [
@@ -67,7 +69,7 @@ class ChInicio extends StatelessWidget {
           for (final v in mios.where((v) => v.estado == EstadoViaje.asignado))
             Tarjeta(
               borde: C.naranja,
-              alTocar: () => abrir(context, ChAsignacion(v.codigo)),
+              alTocar: () => abrir(context, ChAsignacion(v.id)),
               child: Fila(
                 icono: Icons.local_shipping_outlined,
                 titulo: 'Nuevo viaje asignado',
@@ -102,20 +104,16 @@ class ChInicio extends StatelessWidget {
             ),
             BotonPrincipal(
               'Ver progreso y acciones',
-              () => abrir(context, ChProgreso(activo.codigo)),
+              () => abrir(context, ChProgreso(activo.id)),
               icono: Icons.route_outlined,
             ),
             Par(
               BotonSecundario(
                 'Incidencia',
-                () => abrir(context, ChIncidencia(activo.codigo)),
+                () => abrir(context, ChIncidencia(activo.id)),
                 icono: Icons.warning_amber_rounded,
               ),
-              BotonSecundario(
-                'Gasto',
-                () => abrir(context, ChGasto(activo.codigo)),
-                icono: Icons.receipt_long_outlined,
-              ),
+              BotonSecundario('Gasto', () => abrir(context, ChGasto(activo.id)), icono: Icons.receipt_long_outlined),
             ),
           ],
         ];
@@ -152,8 +150,7 @@ class _ChViajesState extends State<ChViajes> {
         for (final v in almacen.viajesDelChofer.where((v) => _filtros[_filtro]!.contains(v.estado)))
           TarjetaViaje(
             v,
-            alTocar: () =>
-                abrir(context, v.estado == EstadoViaje.asignado ? ChAsignacion(v.codigo) : ChDetalle(v.codigo)),
+            alTocar: () => abrir(context, v.estado == EstadoViaje.asignado ? ChAsignacion(v.id) : ChDetalle(v.id)),
             pie: v.estado == EstadoViaje.asignado ? '${v.salida} · ${tr('por aceptar')}' : v.salida,
           ),
       ],

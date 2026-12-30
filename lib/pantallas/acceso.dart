@@ -1,7 +1,7 @@
 // Pantallas de acceso: Bienvenida, Iniciar sesión y Recuperar contraseña.
-import 'package:flutter/foundation.dart' show kDebugMode;
 import 'package:material_ui/material_ui.dart';
 
+import '../datos/almacen.dart';
 import '../datos/cuentas.dart';
 import '../idiomas/idioma.dart';
 import '../tema.dart';
@@ -21,9 +21,20 @@ void entrarSegunRol(BuildContext context) {
 }
 
 /// Cierra la sesión y vuelve a la Bienvenida.
-void cerrarSesion(BuildContext context) {
-  cuentas.cerrarSesion();
-  irA(context, const PantallaBienvenida());
+Future<void> cerrarSesion(BuildContext context) async {
+  final pendientes = almacen.nube?.cola.length ?? 0;
+  if (pendientes > 0) {
+    final si = await confirmar(
+      context,
+      titulo: 'Hay cambios sin enviar',
+      mensaje: tr('Si cierras la sesión ahora se perderán {n} cambios que aún no llegaron al servidor.', {
+        'n': pendientes,
+      }),
+      accion: 'Cerrar sesión',
+    );
+    if (!si || !context.mounted) return;
+  }
+  if (await intentar(context, cuentas.cerrarSesion) && context.mounted) irA(context, const PantallaBienvenida());
 }
 
 // ------------------------------------------------------------------ Bienvenida
@@ -128,7 +139,7 @@ class _PantallaLoginState extends State<PantallaLogin> {
   final _usuario = TextEditingController();
   final _clave = TextEditingController();
 
-  /// Cuentas de la demostración (solo se muestran en modo depuración).
+  /// Cuentas de la demostración sin servidor (--dart-define=DEMO=true).
   static const _pruebas = [
     ('Laura · Propietario', 'laura.mendez@transcaribe.example'),
     ('Ana · chofer', '+5355550107'),
@@ -143,12 +154,13 @@ class _PantallaLoginState extends State<PantallaLogin> {
     super.dispose();
   }
 
-  void _entrar() {
+  Future<void> _entrar() async {
     if (_usuario.text.trim().isEmpty || _clave.text.isEmpty) {
       aviso(context, 'Escribe tu teléfono o correo y tu contraseña');
       return;
     }
-    if (intentar(context, () => cuentas.iniciarSesion(_usuario.text, _clave.text))) entrarSegunRol(context);
+    final ok = await intentar(context, () => cuentas.iniciarSesion(_usuario.text, _clave.text));
+    if (ok && mounted) entrarSegunRol(context);
   }
 
   @override
@@ -174,7 +186,7 @@ class _PantallaLoginState extends State<PantallaLogin> {
           ),
         ),
         BotonPrincipal('Entrar', _entrar, icono: Icons.login),
-        if (kDebugMode)
+        if (cuentas is ServicioCuentasLocal)
           Tarjeta(
             relleno: 12,
             child: Bloque([
@@ -229,22 +241,28 @@ class _PantallaRecuperarState extends State<PantallaRecuperar> {
     super.dispose();
   }
 
-  void _enviar() {
+  Future<void> _enviar() async {
     if (!correoValido(_correo.text)) {
       aviso(context, kErrorCorreo);
       return;
     }
-    // Simulado hasta que exista el backend: no se dice si el correo existe.
-    setState(() => _enviado = true);
+    final ok = await intentar(context, () => cuentas.pedirRestablecimiento(_correo.text));
+    if (!ok || !mounted) return;
+    // No se dice si el correo existe.
+    setState(() {
+      _enviado = true;
+      _pestana = _conCodigo;
+    });
   }
 
-  void _restablecer() {
+  Future<void> _restablecer() async {
     final error = validarClave(_clave.text, _clave2.text);
     if (error != null) {
       aviso(context, error);
       return;
     }
-    if (intentar(context, () => cuentas.restablecerClave(codigo: _codigo.text, clave: _clave.text))) {
+    final ok = await intentar(context, () => cuentas.restablecerClave(codigo: _codigo.text, clave: _clave.text));
+    if (ok && mounted) {
       aviso(context, 'Contraseña cambiada. Ya puedes iniciar sesión');
       volver(context);
     }
@@ -255,7 +273,7 @@ class _PantallaRecuperarState extends State<PantallaRecuperar> {
     escucharIdioma(context);
     return Pantalla(
       titulo: 'Recuperar contraseña',
-      subtitulo: _pestana == _porCorreo ? 'Te enviaremos un enlace' : 'Con el código que te dio tu empresa',
+      subtitulo: _pestana == _porCorreo ? 'Te enviaremos un código' : 'Escribe el código y tu contraseña nueva',
       atras: true,
       contenido: (context) => [
         Pastillas(const [_porCorreo, _conCodigo], elegida: _pestana, alElegir: (p) => setState(() => _pestana = p)),
@@ -264,30 +282,33 @@ class _PantallaRecuperarState extends State<PantallaRecuperar> {
             child: Fila(
               icono: Icons.mail_outline,
               titulo: 'Escribe el correo de tu cuenta.',
-              detalle: 'Si existe, recibirás instrucciones para restablecer la contraseña.',
+              detalle: 'Tiene que ser un correo que ya confirmaste en la app.',
             ),
           ),
           Campo('Correo', control: _correo, ayuda: 'nombre@empresa.com', teclado: TextInputType.emailAddress),
-          BotonPrincipal('Enviar enlace', _enviar),
+          BotonPrincipal('Enviar código', _enviar),
+          const TextoGris('¿Eres chofer? Pide a tu empresa un código de restablecimiento.', centrado: true),
+        ] else ...[
           if (_enviado)
             const Tarjeta(
               borde: C.verde,
               child: Fila(
-                icono: Icons.check,
+                icono: Icons.mark_email_read_outlined,
                 color: C.verde,
-                titulo: 'Enlace enviado',
-                detalle: 'Revisa tu bandeja de entrada y la carpeta de spam.',
+                titulo: 'Revisa tu correo',
+                detalle:
+                    'Si es de una cuenta y está confirmado, te llegará un código que vale 1 hora. '
+                    'Mira también la carpeta de spam.',
+              ),
+            )
+          else
+            const Tarjeta(
+              child: Fila(
+                icono: Icons.vpn_key_outlined,
+                titulo: 'Código de restablecimiento',
+                detalle: 'Te lo da tu empresa desde tu ficha de chofer. Vale 24 horas y una sola vez.',
               ),
             ),
-          const TextoGris('¿Eres chofer? Pide a tu empresa un código de restablecimiento.', centrado: true),
-        ] else ...[
-          const Tarjeta(
-            child: Fila(
-              icono: Icons.vpn_key_outlined,
-              titulo: 'Código de restablecimiento',
-              detalle: 'Te lo da tu empresa desde tu ficha de chofer. Vale 24 horas y una sola vez.',
-            ),
-          ),
           CampoCodigo('Código', control: _codigo),
           CampoClave('Nueva contraseña', control: _clave),
           CampoClave('Repetir contraseña', control: _clave2, alEnviar: _restablecer),

@@ -1,9 +1,9 @@
 // Cuentas de la app: empresas, usuarios (Propietario y choferes), inicio de sesión y
 // códigos de activación / restablecimiento.
 //
-// Las pantallas solo conocen [ServicioCuentas]. Hoy la implementación es local
-// ([ServicioCuentasLocal]); cuando exista el backend se escribe otra implementación
-// de la misma clase y se cambia la instancia global [cuentas], sin tocar pantallas.
+// Las pantallas solo conocen [ServicioCuentas]. La app usa ServicioCuentasNube
+// (cuentas_nube.dart); [ServicioCuentasLocal] es para los tests y la demostración
+// sin servidor (flutter run --dart-define=DEMO=true).
 import 'dart:convert';
 import 'dart:math';
 
@@ -55,6 +55,7 @@ class Usuario {
     this.claveHash,
     this.sal,
     this.estado = EstadoCuenta.pendiente,
+    this.correoConfirmado = true,
   });
 
   final String id;
@@ -62,6 +63,9 @@ class Usuario {
 
   /// Normalizados: teléfono sin espacios ni guiones ("+5355550107"), correo en minúsculas.
   String? telefono, correo;
+
+  /// En la nube, si ya escribió el código que le llegó. Sin servidor no hay correos: siempre true.
+  bool correoConfirmado;
 
   /// Hash de la contraseña y su sal. Null mientras la cuenta está pendiente de activar.
   String? claveHash, sal;
@@ -115,6 +119,7 @@ const kErrorSinContacto = 'Escribe un teléfono o un correo';
 const kErrorTelefono = 'Escribe un número de teléfono válido';
 const kErrorCorreo = 'Escribe un correo válido';
 const kErrorClaveCorta = 'La contraseña debe tener al menos 8 caracteres';
+const kErrorConexion = 'No hay conexión. Revisa tu Internet e inténtalo de nuevo';
 const kErrorClavesDistintas = 'Las contraseñas no coinciden';
 
 // ------------------------------------------------------------------ Validación
@@ -198,7 +203,7 @@ abstract class ServicioCuentas extends ChangeNotifier {
   Usuario? buscarUsuario(String? id);
 
   /// Alta de una empresa nueva con su Propietario, que queda con la sesión abierta.
-  Usuario crearEmpresa({
+  Future<Usuario> crearEmpresa({
     required String nombreEmpresa,
     required Sede sede,
     required String nombre,
@@ -208,37 +213,59 @@ abstract class ServicioCuentas extends ChangeNotifier {
   });
 
   /// Entra con teléfono o correo. Si falla, el mensaje no dice qué dato estaba mal.
-  Usuario iniciarSesion(String identificador, String clave);
-  void cerrarSesion();
+  Future<Usuario> iniciarSesion(String identificador, String clave);
+  Future<void> cerrarSesion();
 
   /// Crea un chofer en la empresa actual, pendiente de activar.
-  Usuario crearChofer({required String nombre, String? telefono, String? correo});
+  Future<Usuario> crearChofer({required String nombre, String apellidos = '', String? telefono, String? correo});
 
   /// Nuevo código de activación (7 días). Anula los anteriores sin usar.
-  CodigoAcceso generarCodigoActivacion(String usuarioId);
+  Future<CodigoAcceso> generarCodigoActivacion(String usuarioId);
 
   /// Código de activación vigente del usuario, si lo hay.
-  CodigoAcceso? codigoActivacionVigente(String usuarioId);
+  Future<CodigoAcceso?> codigoActivacionVigente(String usuarioId);
 
   /// Comprueba un código y devuelve su usuario. Lanza el error que corresponda.
-  Usuario validarCodigo(String codigo, TipoCodigo tipo);
+  Future<Usuario> validarCodigo(String codigo, TipoCodigo tipo);
 
   /// Activa la cuenta con su código: guarda el contacto y la contraseña y abre la sesión.
-  Usuario activarCuenta({required String codigo, String? telefono, String? correo, required String clave});
+  Future<Usuario> activarCuenta({required String codigo, String? telefono, String? correo, required String clave});
 
   /// Nuevo código de restablecimiento (24 horas). Anula los anteriores sin usar.
-  CodigoAcceso generarCodigoRestablecimiento(String usuarioId);
-  void restablecerClave({required String codigo, required String clave});
+  Future<CodigoAcceso> generarCodigoRestablecimiento(String usuarioId);
+  Future<void> restablecerClave({required String codigo, required String clave});
+
+  // ---------------- Correos ----------------
+  /// Envía un código para cambiar la contraseña, si ese correo es de una cuenta y está confirmado.
+  /// No dice si lo es.
+  Future<void> pedirRestablecimiento(String correo);
+
+  /// Envía a quien tiene la sesión un código para confirmar su correo.
+  Future<void> enviarConfirmacion();
+  Future<void> confirmarCorreo(String codigo);
+
+  /// Envía por correo a un chofer el código que se le acaba de generar.
+  Future<void> enviarCodigo(CodigoAcceso codigo);
 
   /// Desactivar impide entrar; nunca borra el historial.
-  void desactivar(String usuarioId);
-  void reactivar(String usuarioId);
+  Future<void> desactivar(String usuarioId);
+  Future<void> reactivar(String usuarioId);
 
   /// Cambia nombre, teléfono o correo comprobando que no estén en otra cuenta.
-  void actualizarContacto(String usuarioId, {String? nombre, String? telefono, String? correo});
+  Future<void> actualizarContacto(
+    String usuarioId, {
+    String? nombre,
+    String? apellidos,
+    String? telefono,
+    String? correo,
+  });
 
   /// Guarda los cambios de una empresa (nombre o sede).
   void actualizarEmpresa(Empresa empresa);
+
+  // Copia en el teléfono (la usa el almacén).
+  Map<String, dynamic> aJson();
+  void cargarJson(Map<String, dynamic> j);
 }
 
 /// Implementación en memoria (y guardada en el teléfono por el almacén).
@@ -320,14 +347,14 @@ class ServicioCuentasLocal extends ServicioCuentas {
 
   // ---------------- Empresa y sesión ----------------
   @override
-  Usuario crearEmpresa({
+  Future<Usuario> crearEmpresa({
     required String nombreEmpresa,
     required Sede sede,
     required String nombre,
     String? telefono,
     String? correo,
     required String clave,
-  }) {
+  }) async {
     final contacto = _contactoValido(telefono, correo);
     _comprobarClave(clave);
     final e = Empresa(id: _id('emp'), nombre: nombreEmpresa.trim(), sede: sede);
@@ -349,7 +376,7 @@ class ServicioCuentasLocal extends ServicioCuentas {
   }
 
   @override
-  Usuario iniciarSesion(String identificador, String clave) {
+  Future<Usuario> iniciarSesion(String identificador, String clave) async {
     final u = _porIdentificador(identificador);
     if (u == null || !_claveCorrecta(u, clave)) throw const ErrorCuenta(kErrorCredenciales);
     // Solo se dice que está desactivada si la contraseña era correcta.
@@ -361,14 +388,14 @@ class ServicioCuentasLocal extends ServicioCuentas {
   }
 
   @override
-  void cerrarSesion() {
+  Future<void> cerrarSesion() async {
     _sesion = null;
     notifyListeners();
   }
 
   // ---------------- Choferes ----------------
   @override
-  Usuario crearChofer({required String nombre, String? telefono, String? correo}) {
+  Future<Usuario> crearChofer({required String nombre, String apellidos = '', String? telefono, String? correo}) async {
     final empresa = empresaActual;
     if (empresa == null || usuarioActual?.rol != Rol.propietario) {
       throw StateError('Solo el Propietario puede crear choferes');
@@ -376,7 +403,7 @@ class ServicioCuentasLocal extends ServicioCuentas {
     final contacto = _contactoValido(telefono, correo);
     final u = Usuario(
       id: _id('usr'),
-      nombre: nombre.trim(),
+      nombre: '$nombre $apellidos'.trim(),
       empresaId: empresa.id,
       rol: Rol.chofer,
       telefono: contacto.telefono,
@@ -411,13 +438,13 @@ class ServicioCuentasLocal extends ServicioCuentas {
   }
 
   @override
-  CodigoAcceso generarCodigoActivacion(String usuarioId) {
+  Future<CodigoAcceso> generarCodigoActivacion(String usuarioId) async {
     if (usuario(usuarioId).estado != EstadoCuenta.pendiente) throw StateError('La cuenta ya está activada');
     return _generar(usuarioId, TipoCodigo.activacion, kDuracionActivacion);
   }
 
   @override
-  CodigoAcceso? codigoActivacionVigente(String usuarioId) {
+  Future<CodigoAcceso?> codigoActivacionVigente(String usuarioId) async {
     for (final c in _codigos.reversed) {
       if (c.usuarioId == usuarioId && c.tipo == TipoCodigo.activacion && !c.usado && c.venceEn.isAfter(_reloj())) {
         return c;
@@ -427,7 +454,7 @@ class ServicioCuentasLocal extends ServicioCuentas {
   }
 
   @override
-  CodigoAcceso generarCodigoRestablecimiento(String usuarioId) {
+  Future<CodigoAcceso> generarCodigoRestablecimiento(String usuarioId) async {
     if (usuario(usuarioId).estado != EstadoCuenta.activa) throw StateError('La cuenta no está activa');
     return _generar(usuarioId, TipoCodigo.restablecimiento, kDuracionRestablecimiento);
   }
@@ -443,10 +470,16 @@ class ServicioCuentasLocal extends ServicioCuentas {
   }
 
   @override
-  Usuario validarCodigo(String codigo, TipoCodigo tipo) => usuario(_comprobarCodigo(codigo, tipo).usuarioId);
+  Future<Usuario> validarCodigo(String codigo, TipoCodigo tipo) async =>
+      usuario(_comprobarCodigo(codigo, tipo).usuarioId);
 
   @override
-  Usuario activarCuenta({required String codigo, String? telefono, String? correo, required String clave}) {
+  Future<Usuario> activarCuenta({
+    required String codigo,
+    String? telefono,
+    String? correo,
+    required String clave,
+  }) async {
     final c = _comprobarCodigo(codigo, TipoCodigo.activacion);
     final u = usuario(c.usuarioId);
     final contacto = _contactoValido(telefono, correo, exceptoId: u.id);
@@ -463,7 +496,7 @@ class ServicioCuentasLocal extends ServicioCuentas {
   }
 
   @override
-  void restablecerClave({required String codigo, required String clave}) {
+  Future<void> restablecerClave({required String codigo, required String clave}) async {
     final c = _comprobarCodigo(codigo, TipoCodigo.restablecimiento);
     _comprobarClave(clave);
     _ponerClave(usuario(c.usuarioId), clave);
@@ -472,8 +505,18 @@ class ServicioCuentasLocal extends ServicioCuentas {
   }
 
   // ---------------- Altas y bajas ----------------
+  // La demostración sin servidor no envía correos.
   @override
-  void desactivar(String usuarioId) {
+  Future<void> pedirRestablecimiento(String correo) async {}
+  @override
+  Future<void> enviarConfirmacion() async {}
+  @override
+  Future<void> confirmarCorreo(String codigo) async {}
+  @override
+  Future<void> enviarCodigo(CodigoAcceso codigo) async {}
+
+  @override
+  Future<void> desactivar(String usuarioId) async {
     final u = usuario(usuarioId);
     if (u.rol == Rol.propietario) throw StateError('El Propietario no se puede desactivar');
     u.estado = EstadoCuenta.inactiva;
@@ -482,7 +525,7 @@ class ServicioCuentasLocal extends ServicioCuentas {
   }
 
   @override
-  void reactivar(String usuarioId) {
+  Future<void> reactivar(String usuarioId) async {
     final u = usuario(usuarioId);
     // Si nunca llegó a crear su contraseña, vuelve a quedar pendiente de activar.
     u.estado = u.claveHash == null ? EstadoCuenta.pendiente : EstadoCuenta.activa;
@@ -490,13 +533,19 @@ class ServicioCuentasLocal extends ServicioCuentas {
   }
 
   @override
-  void actualizarContacto(String usuarioId, {String? nombre, String? telefono, String? correo}) {
+  Future<void> actualizarContacto(
+    String usuarioId, {
+    String? nombre,
+    String? apellidos,
+    String? telefono,
+    String? correo,
+  }) async {
     final u = usuario(usuarioId);
     final contacto = _contactoValido(telefono, correo, exceptoId: u.id);
     u
       ..telefono = contacto.telefono
       ..correo = contacto.correo;
-    if (nombre != null && nombre.trim().isNotEmpty) u.nombre = nombre.trim();
+    if (nombre != null && nombre.trim().isNotEmpty) u.nombre = '$nombre ${apellidos ?? ''}'.trim();
     notifyListeners();
   }
 
@@ -539,6 +588,7 @@ class ServicioCuentasLocal extends ServicioCuentas {
   }
 
   // ---------------- Guardado en el teléfono (lo usa el almacén) ----------------
+  @override
   Map<String, dynamic> aJson() => {
     'sesion': _sesion,
     'empresas': [
@@ -570,6 +620,7 @@ class ServicioCuentasLocal extends ServicioCuentas {
     ],
   };
 
+  @override
   void cargarJson(Map<String, dynamic> j) {
     _empresas
       ..clear()
@@ -618,8 +669,7 @@ class ServicioCuentasLocal extends ServicioCuentas {
   }
 }
 
-/// Instancia única que usan todas las pantallas. Para pasar a un backend, basta con
-/// asignar aquí otra implementación de [ServicioCuentas].
+/// Instancia única que usan todas las pantallas. main.dart pone aquí la de la nube.
 ServicioCuentas cuentas = ServicioCuentasLocal();
 
 /// Sede <-> mapa (para guardar). Se define aquí para no depender de persistencia.dart.

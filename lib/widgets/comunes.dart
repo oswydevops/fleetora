@@ -404,25 +404,6 @@ class _BotonBase extends StatelessWidget {
   }
 }
 
-/// Botón para adjuntar foto (simulado en esta versión).
-class BotonAdjunto extends StatelessWidget {
-  const BotonAdjunto(this.texto, {super.key, required this.adjunto, required this.alTocar});
-  final String texto;
-  final bool adjunto;
-  final VoidCallback alTocar;
-
-  @override
-  Widget build(BuildContext context) {
-    escucharIdioma(context);
-    return BotonSecundario(
-      adjunto ? 'Foto adjunta (simulada)' : texto,
-      alTocar,
-      icono: adjunto ? Icons.check : Icons.photo_camera_outlined,
-      color: adjunto ? C.verde : C.texto,
-    );
-  }
-}
-
 /// Fila de "pastillas" para filtrar o elegir una opción.
 class Pastillas extends StatelessWidget {
   const Pastillas(this.opciones, {super.key, required this.elegida, required this.alElegir, this.enVarias = false});
@@ -670,15 +651,56 @@ class _Mayusculas extends TextInputFormatter {
 }
 
 /// Ejecuta una acción de cuentas y muestra su error si falla. Devuelve true si salió bien.
-bool intentar(BuildContext context, VoidCallback accion) {
+/// Mientras espera al servidor tapa la pantalla, para que no se toque el botón dos veces.
+Future<bool> intentar(BuildContext context, Future<void> Function() accion) async {
+  final espera = OverlayEntry(
+    builder: (_) => const ColoredBox(
+      color: Color(0x99000000),
+      child: Center(child: CircularProgressIndicator(color: C.naranja)),
+    ),
+  );
+  FocusScope.of(context).unfocus();
+  Overlay.of(context, rootOverlay: true).insert(espera);
   try {
-    accion();
-    return true;
+    await accion();
+    return context.mounted;
   } on ErrorCuenta catch (e) {
-    aviso(context, e.mensaje);
+    if (context.mounted) aviso(context, e.mensaje);
     return false;
+  } finally {
+    espera
+      ..remove()
+      ..dispose();
   }
 }
+
+/// "En línea · Todo sincronizado" o los cambios que faltan por enviar.
+class EstadoConexion extends StatelessWidget {
+  const EstadoConexion({super.key, this.alTocar});
+  final VoidCallback? alTocar;
+
+  @override
+  Widget build(BuildContext context) {
+    escucharIdioma(context);
+    final nube = almacen.nube;
+    if (nube == null) return const SizedBox.shrink();
+    final n = nube.cola.length;
+    return Tarjeta(
+      alTocar: alTocar,
+      child: Row(
+        spacing: 10,
+        children: [
+          nube.enLinea ? const Etiqueta('En línea', C.verde) : const Etiqueta('Sin conexión', C.rojo),
+          Expanded(child: TextoGris(n == 0 ? 'Todo sincronizado' : tr('{n} cambios por enviar', {'n': n}))),
+          if (alTocar != null) const Icon(Icons.chevron_right, color: C.gris),
+        ],
+      ),
+    );
+  }
+}
+
+/// "mar, 29 dic" en el idioma de la app.
+String fechaHoy(BuildContext context) => MaterialLocalizations.of(context).formatMediumDate(DateTime.now());
 
 /// Pregunta antes de una acción importante. Devuelve true si se confirma.
 Future<bool> confirmar(

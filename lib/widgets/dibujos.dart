@@ -1,6 +1,9 @@
 // Dibujos hechos con código: el camión (quieto y animado) y la firma.
 import 'dart:math' as math;
 
+import 'dart:typed_data';
+import 'dart:ui' show ImageByteFormat, PictureRecorder;
+
 import 'package:material_ui/material_ui.dart';
 
 import '../idiomas/idioma.dart';
@@ -276,11 +279,24 @@ class PanelFirma extends StatefulWidget {
   const PanelFirma({super.key});
 
   @override
-  State<PanelFirma> createState() => _PanelFirmaState();
+  State<PanelFirma> createState() => PanelFirmaState();
 }
 
-class _PanelFirmaState extends State<PanelFirma> {
+class PanelFirmaState extends State<PanelFirma> {
   final List<Offset?> _puntos = [];
+
+  /// La firma como imagen PNG, o null si no se ha firmado.
+  Future<Uint8List?> imagen() async {
+    if (_puntos.isEmpty) return null;
+    final medidas = context.size!;
+    final grabadora = PictureRecorder();
+    final lienzo = Canvas(grabadora)
+      ..scale(2)
+      ..drawRect(Offset.zero & medidas, Paint()..color = C.tarjeta);
+    _PintorFirma(_puntos).paint(lienzo, medidas);
+    final dibujo = await grabadora.endRecording().toImage((medidas.width * 2).round(), (medidas.height * 2).round());
+    return (await dibujo.toByteData(format: ImageByteFormat.png))?.buffer.asUint8List();
+  }
 
   void _agregar(Offset p) => setState(() => _puntos.add(p));
 

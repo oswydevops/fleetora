@@ -44,9 +44,9 @@ class _AdViajesState extends State<AdViajes> {
 
   void _abrirViaje(Viaje v) {
     abrir(context, switch (v.estado) {
-      EstadoViaje.pendiente => AdAsignar(v.codigo),
-      EstadoViaje.entregado => AdRevisar(v.codigo),
-      _ => AdDetalle(v.codigo),
+      EstadoViaje.pendiente => AdAsignar(v.id),
+      EstadoViaje.entregado => AdRevisar(v.id),
+      _ => AdDetalle(v.id),
     });
   }
 
@@ -79,25 +79,25 @@ class _AdViajesState extends State<AdViajes> {
 }
 
 class AdDetalle extends StatelessWidget {
-  const AdDetalle(this.codigo, {super.key});
-  final String codigo;
+  const AdDetalle(this.id, {super.key});
+  final String id;
 
   @override
   Widget build(BuildContext context) {
     escucharIdioma(context);
     return Pantalla(
-      titulo: codigo,
-      subtitulo: almacen.viaje(codigo).cliente,
+      titulo: almacen.viaje(id).codigo,
+      subtitulo: almacen.viaje(id).cliente,
       atras: true,
       accion: ListenableBuilder(
         listenable: almacen,
-        builder: (_, _) => Etiqueta(almacen.viaje(codigo).estado.nombre, almacen.viaje(codigo).estado.color),
+        builder: (_, _) => Etiqueta(almacen.viaje(id).estado.nombre, almacen.viaje(id).estado.color),
       ),
       barra: const BarraAdmin(1),
       contenido: (context) {
-        final v = almacen.viaje(codigo);
-        final incidencia = almacen.incidenciaActiva(codigo);
-        final gastos = almacen.totalGastos(codigo);
+        final v = almacen.viaje(id);
+        final incidencia = almacen.incidenciaActiva(v);
+        final gastos = almacen.totalGastos(v);
         final telefono = almacen.clientePorNombre(v.cliente)?.telefono ?? '';
         final abiertoACambios = v.estado.index < EstadoViaje.entregado.index;
         return [
@@ -114,7 +114,7 @@ class AdDetalle extends StatelessWidget {
               ),
             ),
           MapaViaje(v),
-          if (v.estado == EstadoViaje.enCurso)
+          if (almacen.flotaDemo && v.estado == EstadoViaje.enCurso)
             const Row(spacing: 8, children: [Etiqueta('En línea', C.verde), TextoGris('Última ubicación hace 20 s')]),
           TablaDatos({
             'Cliente': telefono.isEmpty ? v.cliente : '${v.cliente} · $telefono',
@@ -127,7 +127,7 @@ class AdDetalle extends StatelessWidget {
             'Observaciones': v.observaciones.isEmpty ? '—' : v.observaciones,
           }),
           Tarjeta(
-            alTocar: () => abrir(context, AdGastos(codigoInicial: codigo)),
+            alTocar: () => abrir(context, AdGastos(viajeId: id)),
             child: Bloque([
               Par(
                 Bloque(espacio: 2, [
@@ -161,11 +161,11 @@ class AdDetalle extends StatelessWidget {
             ]),
           ),
           if (v.estado == EstadoViaje.entregado)
-            BotonPrincipal('Revisar y cerrar', () => abrir(context, AdRevisar(codigo))),
+            BotonPrincipal('Revisar y cerrar', () => abrir(context, AdRevisar(id))),
           if (abiertoACambios && v.estado != EstadoViaje.cancelado)
             Par(
-              BotonSecundario('Reasignar', () => abrir(context, AdAsignar(codigo))),
-              BotonSecundario('Cancelar viaje', () => abrir(context, AdCancelar(codigo)), color: C.rojo),
+              BotonSecundario('Reasignar', () => abrir(context, AdAsignar(id))),
+              BotonSecundario('Cancelar viaje', () => abrir(context, AdCancelar(id)), color: C.rojo),
             ),
         ];
       },

@@ -12,6 +12,121 @@ import '../datos/paises.dart';
 import '../tema.dart';
 import 'comunes.dart';
 
+/// Pide una foto (galería o cámara). [actual] permite quitarla. Devuelve [actual] si se cancela.
+Future<Uint8List?> elegirFoto(
+  BuildContext context, {
+  Uint8List? actual,
+  double lado = 1600,
+  int calidad = 75,
+  CameraDevice camara = CameraDevice.rear,
+}) async {
+  Widget opcion(BuildContext context, IconData icono, String texto, String valor, [Color color = C.texto]) => ListTile(
+    leading: Icon(icono, color: color),
+    title: Text(tr(texto), style: estilo(15, FontWeight.w600, color)),
+    onTap: () => Navigator.of(context).pop(valor),
+  );
+  final origen = await showModalBottomSheet<String>(
+    context: context,
+    backgroundColor: C.tarjeta,
+    shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
+    builder: (context) => SafeArea(
+      child: Padding(
+        padding: const EdgeInsets.symmetric(vertical: 12),
+        child: Column(
+          mainAxisSize: MainAxisSize.min,
+          children: [
+            opcion(context, Icons.photo_library_outlined, 'Elegir de la galería', 'galeria'),
+            opcion(context, Icons.photo_camera_outlined, 'Tomar foto', 'camara'),
+            if (actual != null) opcion(context, Icons.delete_outline, 'Quitar foto', 'quitar', C.rojo),
+          ],
+        ),
+      ),
+    ),
+  );
+  if (origen == null) return actual;
+  if (origen == 'quitar') return null;
+  try {
+    final imagen = await ImagePicker().pickImage(
+      source: origen == 'camara' ? ImageSource.camera : ImageSource.gallery,
+      maxWidth: lado,
+      maxHeight: lado,
+      imageQuality: calidad,
+      preferredCameraDevice: camara,
+    );
+    return imagen == null ? actual : await imagen.readAsBytes();
+  } catch (_) {
+    if (context.mounted) {
+      aviso(context, origen == 'camara' ? 'No se pudo abrir la cámara' : 'No se pudo abrir la galería');
+    }
+    return actual;
+  }
+}
+
+/// Botón para adjuntar una foto a un reporte, un gasto o una entrega.
+class BotonAdjunto extends StatelessWidget {
+  const BotonAdjunto(this.texto, {super.key, required this.foto, required this.alCambiar});
+  final String texto;
+  final Uint8List? foto;
+  final ValueChanged<Uint8List?> alCambiar;
+
+  @override
+  Widget build(BuildContext context) {
+    escucharIdioma(context);
+    final puesta = foto != null;
+    return Bloque(espacio: 8, [
+      BotonSecundario(
+        puesta ? 'Foto adjunta' : texto,
+        () async => alCambiar(await elegirFoto(context, actual: foto)),
+        icono: puesta ? Icons.check : Icons.photo_camera_outlined,
+        color: puesta ? C.verde : C.texto,
+      ),
+      if (puesta)
+        ClipRRect(
+          borderRadius: BorderRadius.circular(14),
+          child: Image.memory(foto!, height: 140, width: double.infinity, fit: BoxFit.cover),
+        ),
+    ]);
+  }
+}
+
+/// Foto guardada en el servidor, por su ruta. Si no hay, muestra [vacia].
+class FotoGuardada extends StatefulWidget {
+  FotoGuardada(this.titulo, this.ruta, {this.vacia = 'Sin foto'}) : super(key: ValueKey(ruta));
+  final String titulo, vacia;
+  final String? ruta;
+
+  @override
+  State<FotoGuardada> createState() => _FotoGuardadaState();
+}
+
+class _FotoGuardadaState extends State<FotoGuardada> {
+  late final Future<Uint8List?> _foto = widget.ruta == null
+      ? Future.value()
+      : almacen.nube?.foto(widget.ruta!) ?? Future.value();
+
+  @override
+  Widget build(BuildContext context) {
+    escucharIdioma(context);
+    return FutureBuilder(
+      future: _foto,
+      builder: (context, s) {
+        final bytes = s.data;
+        final detalle = s.connectionState != ConnectionState.done ? 'Cargando…' : (bytes == null ? widget.vacia : '');
+        return Tarjeta(
+          child: Bloque(espacio: 10, [
+            Fila(icono: Icons.photo_camera_outlined, titulo: widget.titulo, detalle: detalle),
+            if (bytes != null)
+              ClipRRect(
+                borderRadius: BorderRadius.circular(14),
+                child: Image.memory(bytes, width: double.infinity, fit: BoxFit.fitWidth),
+              ),
+          ]),
+        );
+      },
+    );
+  }
+}
+
 /// Foto de perfil editable: al tocarla se elige de la galería, se toma con la cámara o se quita.
 class SelectorFoto extends StatelessWidget {
   const SelectorFoto({super.key, required this.foto, required this.iniciales, required this.alCambiar});
@@ -20,48 +135,8 @@ class SelectorFoto extends StatelessWidget {
   final ValueChanged<Uint8List?> alCambiar;
 
   Future<void> _elegir(BuildContext context) async {
-    final origen = await showModalBottomSheet<String>(
-      context: context,
-      backgroundColor: C.tarjeta,
-      shape: const RoundedRectangleBorder(borderRadius: BorderRadius.vertical(top: Radius.circular(24))),
-      builder: (context) => SafeArea(
-        child: Padding(
-          padding: const EdgeInsets.symmetric(vertical: 12),
-          child: Column(
-            mainAxisSize: MainAxisSize.min,
-            children: [
-              _opcion(context, Icons.photo_library_outlined, 'Elegir de la galería', 'galeria'),
-              _opcion(context, Icons.photo_camera_outlined, 'Tomar foto', 'camara'),
-              if (foto != null) _opcion(context, Icons.delete_outline, 'Quitar foto', 'quitar', C.rojo),
-            ],
-          ),
-        ),
-      ),
-    );
-    if (origen == null) return;
-    if (origen == 'quitar') return alCambiar(null);
-    try {
-      final imagen = await ImagePicker().pickImage(
-        source: origen == 'camara' ? ImageSource.camera : ImageSource.gallery,
-        maxWidth: 512,
-        maxHeight: 512,
-        imageQuality: 85,
-        preferredCameraDevice: CameraDevice.front,
-      );
-      if (imagen != null) alCambiar(await imagen.readAsBytes());
-    } catch (_) {
-      if (context.mounted) {
-        aviso(context, origen == 'camara' ? 'No se pudo abrir la cámara' : 'No se pudo abrir la galería');
-      }
-    }
-  }
-
-  Widget _opcion(BuildContext context, IconData icono, String texto, String valor, [Color color = C.texto]) {
-    return ListTile(
-      leading: Icon(icono, color: color),
-      title: Text(tr(texto), style: estilo(15, FontWeight.w600, color)),
-      onTap: () => Navigator.of(context).pop(valor),
-    );
+    final nueva = await elegirFoto(context, actual: foto, lado: 512, calidad: 85, camara: CameraDevice.front);
+    if (nueva != foto) alCambiar(nueva);
   }
 
   @override

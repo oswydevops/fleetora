@@ -19,7 +19,7 @@ void main() {
 
   testWidgets('Una empresa nueva sin clientes puede abrir Crear viaje', (t) async {
     cuentas = ServicioCuentasLocal();
-    cuentas.crearEmpresa(
+    await cuentas.crearEmpresa(
       nombreEmpresa: 'Nueva',
       sede: const Sede(pais: 'México', moneda: 'MXN'),
       nombre: 'Dueña',
@@ -38,7 +38,7 @@ void main() {
 
   testWidgets('Crear un viaje lo guarda pendiente con la moneda de la empresa', (t) async {
     cuentas = ServicioCuentasLocal();
-    cuentas.iniciarSesion('laura.mendez@transcaribe.example', 'demo1234');
+    await cuentas.iniciarSesion('laura.mendez@transcaribe.example', 'demo1234');
     final antes = almacen.viajes.length;
     final codigo = almacen.siguienteCodigo;
     await abrir(t);

@@ -1,7 +1,20 @@
+import java.util.Properties
+
 plugins {
     id("com.android.application")
     // The Flutter Gradle Plugin must be applied after the Android and Kotlin Gradle plugins.
     id("dev.flutter.flutter-gradle-plugin")
+}
+
+// Push: sin el archivo de Firebase la app compila igual, solo que sin notificaciones push.
+if (file("google-services.json").exists()) {
+    apply(plugin = "com.google.gms.google-services")
+}
+
+// Clave propia de Fleetora (android/key.properties y android/fleetora.jks): no van a Git.
+// Sin ella el APK release sale sin firmar y no se puede instalar.
+val firma = Properties().apply {
+    rootProject.file("key.properties").takeIf { it.exists() }?.inputStream()?.use { load(it) }
 }
 
 android {
@@ -29,14 +42,31 @@ android {
         versionName = flutter.versionName
     }
 
+    signingConfigs {
+        if (firma.containsKey("storeFile")) {
+            create("release") {
+                storeFile = rootProject.file(firma.getProperty("storeFile"))
+                storePassword = firma.getProperty("storePassword")
+                keyAlias = firma.getProperty("keyAlias")
+                keyPassword = firma.getProperty("keyPassword")
+            }
+        }
+    }
+
     buildTypes {
         release {
-            // TODO: Add your own signing config for the release build.
-            // Signing with the debug keys for now, so `flutter run --release` works.
-            signingConfig = signingConfigs.getByName("debug")
+            signingConfig = signingConfigs.findByName("release")
         }
     }
 }
+
+// Deja el APK release también con su nombre: build/app/outputs/flutter-apk/fleetora-beta.apk
+val nombrarApk = tasks.register<Copy>("nombrarApk") {
+    from(layout.buildDirectory.file("outputs/flutter-apk/app-release.apk"))
+    into(layout.buildDirectory.dir("outputs/flutter-apk"))
+    rename { "fleetora-beta.apk" }
+}
+tasks.matching { it.name == "assembleRelease" }.configureEach { finalizedBy(nombrarApk) }
 
 kotlin {
     compilerOptions {

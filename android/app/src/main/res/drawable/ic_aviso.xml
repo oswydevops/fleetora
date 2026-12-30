@@ -1,0 +1,12 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Logo de Fleetora en una sola tinta, para la barra de estado -->
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="24dp" android:height="24dp"
+    android:viewportWidth="50" android:viewportHeight="50">
+    <group android:translateX="-29" android:translateY="-29">
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+            android:pathData="M30.19,40.76 L39.69,40.76 L37.74,43.97 L35.91,44.09 L38.24,47.74 L46.73,34.15 L77.81,34.15 L71.02,44.78 L53.21,44.78 L52.14,46.67 L56.61,53.4 L37.99,53.4 Z M49,37.42 L71.27,37.49 L68.56,41.76 L51.33,41.76 L48.18,46.99 L50.38,50.13 L41.01,50.07 Z" />
+        <path android:fillColor="#FFFFFFFF" android:fillType="evenOdd"
+            android:pathData="M57.05,49.88 L68.88,49.88 L61.77,60.45 L43.27,60.45 L37.42,70.26 L41.51,70.33 L46.36,62.52 L50.26,62.52 L43.34,73.85 L31.19,73.85 L41.32,57.11 L59.95,57.11 L62.52,53.21 L59.32,53.09 Z" />
+    </group>
+</vector>

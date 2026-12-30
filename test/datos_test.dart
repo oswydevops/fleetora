@@ -10,14 +10,14 @@ void main() {
   test('Los datos se guardan y se recuperan al volver a abrir la app', () async {
     SharedPreferences.setMockInitialValues({});
     cuentas = ServicioCuentasLocal();
-    cuentas.iniciarSesion('laura.mendez@transcaribe.example', 'demo1234');
+    await cuentas.iniciarSesion('laura.mendez@transcaribe.example', 'demo1234');
     final antes = Almacen();
     antes.guardar(() {
       antes.admin.sede = antes.admin.sede.copyWith(pais: 'México', moneda: 'MXN');
       antes.choferes.first.licencia = 'LIC-999';
       antes.ajustes['idioma'] = 'fr';
     });
-    cuentas.actualizarContacto('usr-laura', correo: 'nuevo@flota.test');
+    await cuentas.actualizarContacto('usr-laura', correo: 'nuevo@flota.test');
     antes.guardar(() {
       antes.admin
         ..separarNombre('Laura Beatriz', 'Méndez Ruiz')
@@ -44,15 +44,15 @@ void main() {
     expect(despues.admin.documento, '80010112345');
   });
 
-  test('Cada empresa ve solo su flota y el chofer solo sus viajes', () {
+  test('Cada empresa ve solo su flota y el chofer solo sus viajes', () async {
     cuentas = ServicioCuentasLocal();
     final a = Almacen();
-    cuentas.iniciarSesion('+5355550107', 'demo1234');
+    await cuentas.iniciarSesion('+5355550107', 'demo1234');
     expect(a.choferActual.completo, 'Ana Gómez');
     expect(a.viajesDelChofer, isNotEmpty);
     expect(a.viajesDelChofer.every((v) => v.chofer == 'Ana Gómez'), isTrue);
-    cuentas.cerrarSesion();
-    cuentas.crearEmpresa(
+    await cuentas.cerrarSesion();
+    await cuentas.crearEmpresa(
       nombreEmpresa: 'Nueva',
       sede: const Sede(),
       nombre: 'Dueño',

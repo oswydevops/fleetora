@@ -39,13 +39,17 @@ class _PantallaActivarState extends State<PantallaActivar> {
     super.dispose();
   }
 
-  void _comprobar() {
+  Future<void> _comprobar() async {
     if (normalizarCodigo(_codigo.text).length != 6) {
       aviso(context, 'El código tiene 6 caracteres');
       return;
     }
     late Usuario u;
-    if (!intentar(context, () => u = cuentas.validarCodigo(_codigo.text, TipoCodigo.activacion))) return;
+    final ok = await intentar(
+      context,
+      () async => u = await cuentas.validarCodigo(_codigo.text, TipoCodigo.activacion),
+    );
+    if (!ok || !mounted) return;
     setState(() {
       _usuario = u;
       _telefono.text = u.telefono ?? '';
@@ -54,7 +58,7 @@ class _PantallaActivarState extends State<PantallaActivar> {
     });
   }
 
-  void _activar() {
+  Future<void> _activar() async {
     final telefono = telefonoOVacio(_telefono.text, prefijo: _pais.prefijo);
     final correo = correoOVacio(_correo.text);
     final error =
@@ -65,16 +69,13 @@ class _PantallaActivarState extends State<PantallaActivar> {
       aviso(context, error);
       return;
     }
-    final ok = intentar(
+    final ok = await intentar(
       context,
       () => cuentas.activarCuenta(codigo: _codigo.text, telefono: telefono, correo: correo, clave: _clave.text),
     );
-    if (!ok) return;
-    almacen.guardar(() {
-      almacen.choferActual
-        ..documento = normalizarDocumento(_documento.text)
-        ..domicilio = _domicilio;
-    });
+    if (!ok || !mounted) return;
+    final yo = almacen.choferActual;
+    almacen.guardarPerfil(yo, documento: normalizarDocumento(_documento.text), domicilio: _domicilio, foto: yo.foto);
     irA(context, const ChInicio());
     aviso(context, tr('¡Bienvenido, {nombre}! Tu cuenta ya está activa', {'nombre': almacen.choferActual.nombre}));
   }

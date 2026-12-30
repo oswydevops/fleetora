@@ -9,6 +9,7 @@ import '../../tema.dart';
 import '../../widgets/barras.dart';
 import '../../widgets/comunes.dart';
 import '../../widgets/mapa.dart';
+import '../../widgets/perfil.dart';
 import 'viajes.dart';
 
 class AdIncidencias extends StatefulWidget {
@@ -38,6 +39,7 @@ class _AdIncidenciasState extends State<AdIncidencias> {
       barra: const BarraAdmin(4),
       contenido: (context) => [
         Pastillas(_filtros.keys.toList(), elegida: _filtro, alElegir: (f) => setState(() => _filtro = f)),
+        if (almacen.incidencias.isEmpty) const TextoGris('No hay incidencias reportadas.', centrado: true),
         for (final i in almacen.incidencias.where((i) => _filtros[_filtro] == null || i.estado == _filtros[_filtro]))
           Tarjeta(
             alTocar: () => abrir(context, AdIncidenciaDetalle(i)),
@@ -46,7 +48,7 @@ class _AdIncidenciasState extends State<AdIncidencias> {
               color: i.estado.color,
               titulo: i.tipo,
               detalle:
-                  '${i.viaje} · ${almacen.viaje(i.viaje).camion ?? '—'}\n${i.fecha} · ${almacen.viaje(i.viaje).chofer ?? '—'}',
+                  '${almacen.viaje(i.viaje).codigo} · ${almacen.viaje(i.viaje).camion ?? '—'}\n${i.fecha} · ${almacen.viaje(i.viaje).chofer ?? '—'}',
               fin: Etiqueta(i.estado.nombre, i.estado.color),
             ),
           ),
@@ -64,8 +66,11 @@ class AdIncidenciaDetalle extends StatefulWidget {
 }
 
 class _AdIncidenciaDetalleState extends State<AdIncidenciaDetalle> {
-  /// Punto donde se reportó (dato de ejemplo hasta tener GPS real).
-  static const _lugar = LatLng(22.4061, -79.9647);
+  /// Punto donde se reportó, si el teléfono del chofer lo pudo dar.
+  LatLng? get _lugar {
+    final i = widget.incidencia;
+    return i.latitud == null || i.longitud == null ? null : LatLng(i.latitud!, i.longitud!);
+  }
 
   late final _resolucion = TextEditingController(text: widget.incidencia.resolucion);
 
@@ -80,11 +85,7 @@ class _AdIncidenciaDetalleState extends State<AdIncidenciaDetalle> {
       aviso(context, 'Escribe qué se hizo antes de resolver');
       return;
     }
-    almacen.guardar(() {
-      widget.incidencia
-        ..estado = estado
-        ..resolucion = _resolucion.text.trim();
-    });
+    almacen.marcarIncidencia(widget.incidencia, estado, _resolucion.text.trim());
     volver(context);
   }
 
@@ -92,27 +93,26 @@ class _AdIncidenciaDetalleState extends State<AdIncidenciaDetalle> {
   Widget build(BuildContext context) {
     escucharIdioma(context);
     final i = widget.incidencia;
-    final v = almacen.viaje(i.viaje);
+    final v = almacen.viaje(i.viaje), lugar = _lugar;
     return Pantalla(
       titulo: i.tipo,
-      subtitulo: '${i.viaje} · ${v.camion ?? '—'}',
+      subtitulo: '${v.codigo} · ${v.camion ?? '—'}',
       atras: true,
       accion: Etiqueta(i.estado.nombre, i.estado.color),
       contenido: (context) => [
         TablaDatos({
           'Reportada': i.fecha,
           'Chofer': v.chofer ?? '—',
-          'Ubicación GPS': '${_lugar.latitude}, ${_lugar.longitude}',
+          'Ubicación GPS': lugar == null
+              ? '—'
+              : '${lugar.latitude.toStringAsFixed(4)}, ${lugar.longitude.toStringAsFixed(4)}',
         }),
-        MapaViaje(v, alto: 190, camiones: [PuntoMapa(_lugar, '!', C.ambar)]),
+        MapaViaje(v, alto: 190, camiones: [if (lugar != null) PuntoMapa(lugar, '!', C.ambar)]),
         Tarjeta(child: Bloque([const TextoGris('Descripción'), Text(i.descripcion, style: estilo(14))])),
-        if (i.conFoto)
-          const Tarjeta(
-            child: Fila(icono: Icons.photo_camera_outlined, titulo: 'Foto adjunta', detalle: 'Evidencia (simulada)'),
-          ),
+        if (i.fotoRuta != null) FotoGuardada('Foto adjunta', i.fotoRuta, vacia: 'No se pudo cargar la foto'),
         TextButton(
           onPressed: () => abrir(context, AdDetalle(i.viaje)),
-          child: Text(tr('Ver viaje {codigo} →', {'codigo': i.viaje}), style: estilo(14, FontWeight.w700, C.naranja)),
+          child: Text(tr('Ver viaje {codigo} →', {'codigo': v.codigo}), style: estilo(14, FontWeight.w700, C.naranja)),
         ),
         Campo('Documentar resolución', control: _resolucion, ayuda: 'Qué se hizo y cuándo', lineas: 3),
         Par(
@@ -125,15 +125,17 @@ class _AdIncidenciaDetalleState extends State<AdIncidenciaDetalle> {
 }
 
 class AdGastos extends StatefulWidget {
-  const AdGastos({super.key, this.codigoInicial = 'TRP-0142'});
-  final String codigoInicial;
+  const AdGastos({super.key, this.viajeId});
+
+  /// null = el viaje más reciente.
+  final String? viajeId;
 
   @override
   State<AdGastos> createState() => _AdGastosState();
 }
 
 class _AdGastosState extends State<AdGastos> {
-  late String _codigo = widget.codigoInicial;
+  late String? _id = widget.viajeId ?? almacen.viajes.where((v) => !v.archivado).firstOrNull?.id;
 
   static const iconos = {
     'Combustible': Icons.local_gas_station_outlined,
@@ -152,15 +154,19 @@ class _AdGastosState extends State<AdGastos> {
       atras: true,
       barra: const BarraAdmin(4),
       contenido: (context) {
-        final v = almacen.viaje(_codigo);
-        final total = almacen.totalGastos(_codigo);
-        final lista = almacen.gastosDe(_codigo);
+        final id = _id;
+        if (id == null) return const [TextoGris('Todavía no hay viajes.', centrado: true)];
+        final v = almacen.viaje(id);
+        final total = almacen.totalGastos(v);
+        final lista = almacen.gastosDe(v);
+        final viajes = {v, ...almacen.viajes.where((x) => !x.archivado)};
         return [
           Selector(
             'Viaje',
+            key: ValueKey(nombre(v)),
             valor: nombre(v),
-            opciones: [for (final x in almacen.viajes.where((x) => !x.archivado)) nombre(x)],
-            alCambiar: (n) => setState(() => _codigo = n.split(' · ').first),
+            opciones: [for (final x in viajes) nombre(x)],
+            alCambiar: (n) => setState(() => _id = viajes.firstWhere((x) => nombre(x) == n).id),
           ),
           Tarjeta(
             child: Bloque([
@@ -191,14 +197,16 @@ class _AdGastosState extends State<AdGastos> {
                   Fila(
                     icono: iconos[g.categoria] ?? Icons.receipt_long_outlined,
                     titulo: g.categoria,
-                    detalle: [
-                      g.fecha,
-                      g.descripcion,
-                      if (g.conComprobante) 'con comprobante',
-                    ].where((t) => t.isNotEmpty).join(' · '),
+                    detalle: [g.fecha, g.descripcion].where((t) => t.isNotEmpty).join(' · '),
                     fin: Text('${numero(g.importe)} ${g.moneda}', style: estilo(14, FontWeight.w700)),
                   ),
               ]),
+            ),
+          for (final g in lista.where((g) => g.comprobanteRuta != null))
+            FotoGuardada(
+              '${tr('Comprobante')} · ${tr(g.categoria)}',
+              g.comprobanteRuta,
+              vacia: 'No se pudo cargar la foto',
             ),
         ];
       },

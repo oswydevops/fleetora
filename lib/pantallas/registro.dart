@@ -74,7 +74,7 @@ class _PantallaRegistroState extends State<PantallaRegistro> {
     setState(() => _paso = 2);
   }
 
-  void _crear() {
+  Future<void> _crear() async {
     final sede = _sede!;
     if (_nombre.text.trim().isEmpty) {
       aviso(context, 'Escribe tu nombre');
@@ -87,7 +87,7 @@ class _PantallaRegistroState extends State<PantallaRegistro> {
       aviso(context, error);
       return;
     }
-    final ok = intentar(
+    final ok = await intentar(
       context,
       () => cuentas.crearEmpresa(
         nombreEmpresa: _empresa.text,
@@ -98,8 +98,8 @@ class _PantallaRegistroState extends State<PantallaRegistro> {
         clave: _clave.text,
       ),
     );
-    if (!ok) return;
-    if (_foto != null) almacen.guardar(() => almacen.admin.foto = _foto);
+    if (!ok || !mounted) return;
+    if (_foto != null) almacen.guardarPerfil(almacen.admin, documento: '', foto: _foto);
     irA(context, const AdDashboard());
     aviso(context, 'Empresa creada. ¡Bienvenido a Fleetora!');
   }

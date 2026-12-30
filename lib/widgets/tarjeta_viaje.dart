@@ -26,7 +26,7 @@ class TarjetaViaje extends StatelessWidget {
           children: [
             Text(viaje.codigo, style: estilo(14, FontWeight.w700, C.naranja)),
             Etiqueta(viaje.estado.nombre, viaje.estado.color),
-            if (almacen.incidenciaActiva(viaje.codigo) != null) const Etiqueta('Con incidencia', C.ambar),
+            if (almacen.incidenciaActiva(viaje) != null) const Etiqueta('Con incidencia', C.ambar),
           ],
         ),
         Text(viaje.cliente, style: estilo(15, FontWeight.w700)),

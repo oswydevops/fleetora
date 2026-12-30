@@ -1,5 +1,7 @@
 // Pantallas: Camiones (lista, formulario, ficha) y Choferes (lista, formulario, ficha).
 
+import 'dart:async';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../idiomas/idioma.dart';
@@ -111,7 +113,6 @@ class _AdCamionFormState extends State<AdCamionForm> {
   late String _unidad = c?.unidad ?? 't';
   late EstadoCamion _estado = c?.estado ?? EstadoCamion.disponible;
   late String _chofer = c?.choferHabitual ?? _sinAsignar;
-  bool _foto = false;
 
   @override
   void dispose() {
@@ -134,35 +135,22 @@ class _AdCamionFormState extends State<AdCamionForm> {
       aviso(context, 'Ya existe un camión con esa matrícula');
       return;
     }
-    final nuevo = Camion(
-      matricula: matricula,
-      marca: _marca.text.trim(),
-      modelo: _modelo.text.trim(),
-      anio: anio,
-      tipo: _tipo,
-      capacidad: capacidad,
-      unidad: _unidad,
-      estado: _estado,
-      kilometraje: km,
-      choferHabitual: _chofer == _sinAsignar ? null : _chofer,
-    );
-    almacen.guardar(() {
-      if (c == null) {
-        almacen.camiones.add(nuevo);
-      } else {
-        c!
-          ..matricula = nuevo.matricula
-          ..marca = nuevo.marca
-          ..modelo = nuevo.modelo
-          ..anio = nuevo.anio
-          ..tipo = nuevo.tipo
-          ..capacidad = nuevo.capacidad
-          ..unidad = nuevo.unidad
-          ..estado = nuevo.estado
-          ..kilometraje = nuevo.kilometraje
-          ..choferHabitual = nuevo.choferHabitual;
-      }
-    });
+    if (matricula.length > 20) return aviso(context, 'La matrícula es demasiado larga');
+    if (capacidad < 0 || km < 0) return aviso(context, 'La capacidad y el kilometraje no pueden ser negativos');
+    final antes = c?.matricula;
+    final destino =
+        (c ?? Camion(matricula: '', marca: '', modelo: '', anio: 0, tipo: '', capacidad: 0, estado: _estado))
+          ..matricula = matricula
+          ..marca = _marca.text.trim()
+          ..modelo = _modelo.text.trim()
+          ..anio = anio
+          ..tipo = _tipo
+          ..capacidad = capacidad
+          ..unidad = _unidad
+          ..kilometraje = km;
+    almacen
+      ..guardarCamion(destino, habitual: almacen.choferes.where((x) => x.completo == _chofer).firstOrNull, antes: antes)
+      ..cambiarEstadoCamion(destino, _estado);
     volver(context);
   }
 
@@ -194,7 +182,11 @@ class _AdCamionFormState extends State<AdCamionForm> {
         Selector(
           'Estado',
           valor: _estado.nombre,
-          opciones: [for (final e in EstadoCamion.values) e.nombre],
+          opciones: [
+            // "En viaje" lo ponen los propios viajes.
+            for (final e in EstadoCamion.values)
+              if (e != EstadoCamion.enViaje || _estado == e) e.nombre,
+          ],
           alCambiar: (v) => setState(() => _estado = EstadoCamion.values.firstWhere((e) => e.nombre == v)),
         ),
         Campo('Kilometraje', control: _km, teclado: TextInputType.number),
@@ -204,7 +196,6 @@ class _AdCamionFormState extends State<AdCamionForm> {
           opciones: choferes,
           alCambiar: (v) => setState(() => _chofer = v),
         ),
-        BotonAdjunto('Foto del camión (opcional)', adjunto: _foto, alTocar: () => setState(() => _foto = !_foto)),
         BotonPrincipal('Guardar camión', _guardar),
         BotonSecundario('Cancelar', () => volver(context)),
       ],
@@ -239,7 +230,14 @@ class AdCamionDetalle extends StatelessWidget {
           [for (final e in EstadoCamion.values) e.nombre],
           enVarias: true,
           elegida: camion.estado.nombre,
-          alElegir: (n) => almacen.guardar(() => camion.estado = EstadoCamion.values.firstWhere((e) => e.nombre == n)),
+          alElegir: (n) {
+            final nuevo = EstadoCamion.values.firstWhere((e) => e.nombre == n);
+            if (nuevo == camion.estado) return;
+            if (nuevo == EstadoCamion.enViaje || camion.estado == EstadoCamion.enViaje) {
+              return aviso(context, '«En viaje» se pone y se quita solo, al iniciar y terminar los viajes');
+            }
+            almacen.cambiarEstadoCamion(camion, nuevo);
+          },
         ),
         const Seccion('Historial de viajes'),
         _historial(almacen.viajes.where((v) => v.camion == camion.matricula)),
@@ -337,8 +335,6 @@ class _AdChoferFormState extends State<AdChoferForm> {
   final _pais = pais(almacen.admin.sede.pais);
   late final _telefonoInicial = (c?.telefono.isNotEmpty ?? false) ? c!.telefono : '${_pais.prefijo} ';
 
-  String get _completo => '${_nombre.text} ${_apellidos.text}'.trim();
-
   @override
   void dispose() {
     for (final t in [_nombre, _apellidos, _telefono, _correo, _licencia, _vence]) {
@@ -347,7 +343,7 @@ class _AdChoferFormState extends State<AdChoferForm> {
     super.dispose();
   }
 
-  void _guardar() {
+  Future<void> _guardar() async {
     if (_nombre.text.trim().isEmpty || _apellidos.text.trim().isEmpty) {
       return aviso(context, 'Completa nombre y apellidos');
     }
@@ -355,37 +351,53 @@ class _AdChoferFormState extends State<AdChoferForm> {
     final correo = correoOVacio(_correo.text);
     final error = validarContacto(telefono: telefono, correo: correo);
     if (error != null) return aviso(context, error);
+    final vence = _vence.text.trim();
+    if (vence.isNotEmpty && leerFecha(vence) == null) {
+      return aviso(context, 'Escribe la fecha de vencimiento como dd/mm/aaaa');
+    }
 
     // La cuenta (teléfono o correo únicos en todo el sistema) primero; si falla, no se guarda nada.
     final existente = c;
     late final String usuarioId;
-    final ok = intentar(context, () {
+    final nombre = _nombre.text.trim(), apellidos = _apellidos.text.trim();
+    final ok = await intentar(context, () async {
       if (existente?.usuarioId != null) {
         usuarioId = existente!.usuarioId!;
-        cuentas.actualizarContacto(usuarioId, nombre: _completo, telefono: telefono, correo: correo);
+        await cuentas.actualizarContacto(
+          usuarioId,
+          nombre: nombre,
+          apellidos: apellidos,
+          telefono: telefono,
+          correo: correo,
+        );
       } else {
-        usuarioId = cuentas.crearChofer(nombre: _completo, telefono: telefono, correo: correo).id;
+        final u = await cuentas.crearChofer(nombre: nombre, apellidos: apellidos, telefono: telefono, correo: correo);
+        usuarioId = u.id;
       }
     });
     if (!ok) return;
-
-    almacen.guardar(() {
-      final destino = existente ?? Chofer(nombre: '', apellidos: '');
-      destino
+    almacen.guardarChofer(
+      (existente ?? Chofer(nombre: '', apellidos: ''))
         ..usuarioId = usuarioId
-        ..nombre = _nombre.text.trim()
-        ..apellidos = _apellidos.text.trim()
+        ..nombre = nombre
+        ..apellidos = apellidos
         ..licencia = _licencia.text.trim()
-        ..vencimiento = _vence.text.trim()
+        ..vencimiento = vence
         ..categoria = _categoria
-        ..camionHabitual = _camion == _sinAsignar ? null : _camion;
-      if (existente == null) almacen.choferes.add(destino);
-    });
+        ..camionHabitual = _camion == _sinAsignar ? null : _camion,
+    );
+    if (!mounted) return;
 
     if (existente == null) {
       // Todo chofer nuevo nace pendiente de activar: se le comparte su código.
-      final codigo = cuentas.generarCodigoActivacion(usuarioId);
-      Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => PantallaCompartirCodigo(codigo)));
+      late CodigoAcceso codigo;
+      final conCodigo = await intentar(context, () async => codigo = await cuentas.generarCodigoActivacion(usuarioId));
+      if (!mounted) return;
+      // Sin código (se cortó la conexión) el chofer ya está creado: se reenvía desde su ficha.
+      if (!conCodigo) return volver(context);
+      unawaited(
+        Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => PantallaCompartirCodigo(codigo))),
+      );
     } else {
       volver(context);
     }
@@ -432,18 +444,44 @@ class _AdChoferFormState extends State<AdChoferForm> {
   }
 }
 
-class AdChoferDetalle extends StatelessWidget {
+class AdChoferDetalle extends StatefulWidget {
   const AdChoferDetalle(this.chofer, {super.key});
   final Chofer chofer;
 
-  void _reenviar(BuildContext context) {
-    final codigo = cuentas.generarCodigoActivacion(chofer.usuarioId!);
-    abrir(context, PantallaCompartirCodigo(codigo));
+  @override
+  State<AdChoferDetalle> createState() => _AdChoferDetalleState();
+}
+
+class _AdChoferDetalleState extends State<AdChoferDetalle> {
+  Chofer get chofer => widget.chofer;
+
+  /// Detalle de la tarjeta "Pendiente de activar": su código o que ya venció.
+  String _codigo = 'Cargando…';
+
+  @override
+  void initState() {
+    super.initState();
+    if (chofer.pendiente) unawaited(_leerCodigo());
   }
 
-  void _restablecimiento(BuildContext context) {
-    final codigo = cuentas.generarCodigoRestablecimiento(chofer.usuarioId!);
+  Future<void> _leerCodigo() async {
+    String texto;
+    try {
+      final c = await cuentas.codigoActivacionVigente(chofer.usuarioId!);
+      texto = c == null
+          ? 'Su código venció o se anuló. Reenvíale uno nuevo.'
+          : tr('Código {codigo} · vence el {fecha}', {'codigo': c.visible, 'fecha': fechaCorta(c.venceEn)});
+    } on ErrorCuenta catch (e) {
+      texto = e.mensaje;
+    }
+    if (mounted) setState(() => _codigo = texto);
+  }
+
+  Future<void> _compartir(Future<CodigoAcceso> Function(String usuarioId) generar) async {
+    late CodigoAcceso codigo;
+    if (!await intentar(context, () async => codigo = await generar(chofer.usuarioId!)) || !mounted) return;
     abrir(context, PantallaCompartirCodigo(codigo));
+    if (chofer.pendiente) unawaited(_leerCodigo());
   }
 
   Future<void> _desactivar(BuildContext context) async {
@@ -453,13 +491,12 @@ class AdChoferDetalle extends StatelessWidget {
       mensaje: 'No podrá entrar a la app. Su historial de viajes se conserva y puedes reactivarla cuando quieras.',
       accion: 'Desactivar',
     );
-    if (si) cuentas.desactivar(chofer.usuarioId!);
+    if (si && context.mounted) await intentar(context, () => cuentas.desactivar(chofer.usuarioId!));
   }
 
   @override
   Widget build(BuildContext context) {
     escucharIdioma(context);
-    final vigente = chofer.usuarioId == null ? null : cuentas.codigoActivacionVigente(chofer.usuarioId!);
     return Pantalla(
       titulo: chofer.completo,
       subtitulo: '${tr('Chofer')} · ${tr(chofer.estado.nombre)}',
@@ -479,17 +516,7 @@ class AdChoferDetalle extends StatelessWidget {
         if (chofer.pendiente)
           Tarjeta(
             borde: C.ambar,
-            child: Fila(
-              icono: Icons.hourglass_empty,
-              color: C.ambar,
-              titulo: 'Pendiente de activar',
-              detalle: vigente == null
-                  ? 'Su código venció o se anuló. Reenvíale uno nuevo.'
-                  : tr('Código {codigo} · vence el {fecha}', {
-                      'codigo': vigente.visible,
-                      'fecha': fechaCorta(vigente.venceEn),
-                    }),
-            ),
+            child: Fila(icono: Icons.hourglass_empty, color: C.ambar, titulo: 'Pendiente de activar', detalle: _codigo),
           ),
         Par(
           BotonSecundario(
@@ -512,7 +539,7 @@ class AdChoferDetalle extends StatelessWidget {
             'licencia': chofer.licencia.isEmpty ? '—' : chofer.licencia,
             'cat': chofer.categoria,
           }),
-          'Vencimiento': chofer.vencimiento,
+          'Vencimiento': chofer.vencimiento.isEmpty ? '—' : chofer.vencimiento,
           'Camión habitual': chofer.camionHabitual ?? _sinAsignar,
         }),
         Tarjeta(
@@ -532,13 +559,17 @@ class AdChoferDetalle extends StatelessWidget {
           const Seccion('Cuenta'),
           ...switch (chofer.estado) {
             EstadoCuenta.pendiente => [
-              BotonPrincipal('Reenviar código', () => _reenviar(context), icono: Icons.send_outlined),
+              BotonPrincipal(
+                'Reenviar código',
+                () => _compartir(cuentas.generarCodigoActivacion),
+                icono: Icons.send_outlined,
+              ),
               const TextoGris('Se genera un código nuevo y el anterior deja de valer.'),
             ],
             EstadoCuenta.activa => [
               BotonSecundario(
                 'Generar código de restablecimiento',
-                () => _restablecimiento(context),
+                () => _compartir(cuentas.generarCodigoRestablecimiento),
                 icono: Icons.lock_reset,
               ),
               const TextoGris('Para cuando olvide su contraseña. Vale 24 horas y una sola vez.'),
@@ -547,7 +578,7 @@ class AdChoferDetalle extends StatelessWidget {
             EstadoCuenta.inactiva => [
               BotonPrincipal(
                 'Reactivar',
-                () => cuentas.reactivar(chofer.usuarioId!),
+                () => intentar(context, () => cuentas.reactivar(chofer.usuarioId!)),
                 icono: Icons.check_circle_outline,
               ),
               const TextoGris('No puede entrar a la app. Su historial se conserva.'),

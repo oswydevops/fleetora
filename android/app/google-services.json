@@ -1,0 +1,29 @@
+{
+  "project_info": {
+    "project_number": "239074020430",
+    "project_id": "fleetora-9afef",
+    "storage_bucket": "fleetora-9afef.firebasestorage.app"
+  },
+  "client": [
+    {
+      "client_info": {
+        "mobilesdk_app_id": "1:239074020430:android:9c5fce8cc1427b9e17871f",
+        "android_client_info": {
+          "package_name": "com.fleetora.fleetora"
+        }
+      },
+      "oauth_client": [],
+      "api_key": [
+        {
+          "current_key": "AIzaSyDgtMZ34Rzg3R4NQPD2TOMEgw3KPk2tYAk"
+        }
+      ],
+      "services": {
+        "appinvite_service": {
+          "other_platform_oauth_client": []
+        }
+      }
+    }
+  ],
+  "configuration_version": "1"
+}

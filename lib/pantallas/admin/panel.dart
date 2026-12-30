@@ -7,6 +7,9 @@ import '../../datos/modelos.dart';
 import '../../tema.dart';
 import '../../widgets/barras.dart';
 import '../../widgets/comunes.dart';
+import '../chofer/perfil.dart';
+import '../avisos.dart';
+import '../confirmar_correo.dart';
 import 'flota.dart';
 import 'mapa.dart';
 import 'operaciones.dart';
@@ -21,14 +24,13 @@ class AdDashboard extends StatelessWidget {
     escucharIdioma(context);
     return Pantalla(
       titulo: 'Panel operativo',
-      subtitulo: '${tr('Martes 8 dic')} · ${cuentas.empresaActual?.nombre ?? ''}',
-      accion: BotonRedondo(
-        Icons.notifications_none,
-        () => abrir(context, const AdIncidencias()),
-        etiqueta: 'Incidencias activas',
-      ),
+      subtitulo: '${fechaHoy(context)} · ${cuentas.empresaActual?.nombre ?? ''}',
+      accion: const Campana(),
       barra: const BarraAdmin(0),
       contenido: (context) => [
+        if (almacen.nube case final n? when !n.enLinea || n.cola.isNotEmpty)
+          EstadoConexion(alTocar: () => abrir(context, const ChSinConexion(barra: BarraAdmin(0)))),
+        const AvisoCorreo(),
         _camiones(),
         IntrinsicHeight(
           child: Row(

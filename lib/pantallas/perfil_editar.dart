@@ -55,7 +55,7 @@ class _EditarPerfilState extends State<EditarPerfil> {
     super.dispose();
   }
 
-  void _guardar() {
+  Future<void> _guardar() async {
     final admin = _admin, chofer = _chofer;
     final nombre = _nombre.text.trim(), apellidos = _apellidos.text.trim();
     if (nombre.isEmpty || apellidos.isEmpty) return aviso(context, 'Completa nombre y apellidos');
@@ -81,32 +81,31 @@ class _EditarPerfilState extends State<EditarPerfil> {
     }
 
     final id = widget.cuenta.usuarioId;
-    final completo = '$nombre $apellidos';
-    if (id != null &&
-        !intentar(
-          context,
-          () => cuentas.actualizarContacto(id, nombre: completo, telefono: telefono, correo: correo),
-        )) {
-      return;
-    }
+    if (id == null) return;
+    final ok = await intentar(
+      context,
+      () => cuentas.actualizarContacto(id, nombre: nombre, apellidos: apellidos, telefono: telefono, correo: correo),
+    );
+    if (!ok || !mounted) return;
     almacen.guardar(() {
-      widget.cuenta.foto = _foto;
       if (admin != null) {
-        admin
-          ..separarNombre(nombre, apellidos)
-          ..documento = normalizarDocumento(_documento.text)
-          ..sede = _sede;
-        cuentas.actualizarEmpresa(admin.empresa..nombre = _empresa.text.trim());
-        almacen.ajustes['unidades'] = _unidades;
+        admin.separarNombre(nombre, apellidos);
+        admin.empresa.nombre = _empresa.text.trim();
+        admin.sede = _sede; // guarda la empresa entera
+        if (almacen.ajustes['unidades'] != _unidades) almacen.cambiarUnidades(_unidades);
       }
       if (chofer != null) {
         chofer
           ..nombre = nombre
-          ..apellidos = apellidos
-          ..documento = normalizarDocumento(_documento.text)
-          ..domicilio = _domicilio;
+          ..apellidos = apellidos;
       }
     });
+    almacen.guardarPerfil(
+      widget.cuenta,
+      documento: normalizarDocumento(_documento.text),
+      domicilio: chofer == null ? null : _domicilio,
+      foto: _foto,
+    );
     aviso(context, 'Perfil actualizado');
     volver(context);
   }

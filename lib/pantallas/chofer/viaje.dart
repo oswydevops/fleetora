@@ -1,4 +1,6 @@
 // Pantallas del chofer: Asignación, Detalle, Ruta, Progreso y Entrega.
+import 'dart:typed_data';
+
 import 'package:material_ui/material_ui.dart';
 
 import '../../idiomas/idioma.dart';
@@ -11,12 +13,13 @@ import '../../servicios/mapas.dart';
 import '../../datos/lugares.dart';
 import '../../widgets/dibujos.dart';
 import '../../widgets/mapa.dart';
+import '../../widgets/perfil.dart';
 import 'inicio.dart';
 import 'reportes.dart';
 
 class ChAsignacion extends StatefulWidget {
-  const ChAsignacion(this.codigo, {super.key});
-  final String codigo;
+  const ChAsignacion(this.id, {super.key});
+  final String id;
 
   @override
   State<ChAsignacion> createState() => _ChAsignacionState();
@@ -28,7 +31,7 @@ class _ChAsignacionState extends State<ChAsignacion> {
   @override
   Widget build(BuildContext context) {
     escucharIdioma(context);
-    final v = almacen.viaje(widget.codigo);
+    final v = almacen.viaje(widget.id);
     return Pantalla(
       titulo: 'Nuevo viaje',
       subtitulo: '${v.codigo} · ${tr('Asignado')}',
@@ -54,7 +57,7 @@ class _ChAsignacionState extends State<ChAsignacion> {
         ),
         BotonPrincipal('Aceptar viaje', () {
           almacen.aceptar(v);
-          Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => ChDetalle(v.codigo)));
+          Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => ChDetalle(v.id)));
         }, icono: Icons.check),
         BotonSecundario(
           'Rechazar viaje',
@@ -75,23 +78,23 @@ class _ChAsignacionState extends State<ChAsignacion> {
 }
 
 class ChDetalle extends StatelessWidget {
-  const ChDetalle(this.codigo, {super.key});
-  final String codigo;
+  const ChDetalle(this.id, {super.key});
+  final String id;
 
   @override
   Widget build(BuildContext context) {
     escucharIdioma(context);
     return Pantalla(
       titulo: 'Detalle del viaje',
-      subtitulo: codigo,
+      subtitulo: almacen.viaje(id).codigo,
       atras: true,
       accion: ListenableBuilder(
         listenable: almacen,
-        builder: (_, _) => Etiqueta(almacen.viaje(codigo).estado.nombre, almacen.viaje(codigo).estado.color),
+        builder: (_, _) => Etiqueta(almacen.viaje(id).estado.nombre, almacen.viaje(id).estado.color),
       ),
       barra: const BarraChofer(1),
       contenido: (context) {
-        final v = almacen.viaje(codigo);
+        final v = almacen.viaje(id);
         final telefono = almacen.clientePorNombre(v.cliente)?.telefono ?? '';
         final cerrado = v.estado == EstadoViaje.completado || v.estado == EstadoViaje.cancelado;
         return [
@@ -114,18 +117,10 @@ class ChDetalle extends StatelessWidget {
               ),
             ),
             Par(
-              BotonSecundario(
-                'Incidencia',
-                () => abrir(context, ChIncidencia(codigo)),
-                icono: Icons.warning_amber_rounded,
-              ),
-              BotonSecundario('Gasto', () => abrir(context, ChGasto(codigo)), icono: Icons.receipt_long_outlined),
+              BotonSecundario('Incidencia', () => abrir(context, ChIncidencia(id)), icono: Icons.warning_amber_rounded),
+              BotonSecundario('Gasto', () => abrir(context, ChGasto(id)), icono: Icons.receipt_long_outlined),
             ),
-            BotonPrincipal(
-              'Progreso y acciones',
-              () => abrir(context, ChProgreso(codigo)),
-              icono: Icons.route_outlined,
-            ),
+            BotonPrincipal('Progreso y acciones', () => abrir(context, ChProgreso(id)), icono: Icons.route_outlined),
           ],
         ];
       },
@@ -151,14 +146,15 @@ class ChRuta extends StatelessWidget {
         }
         return [
           MapaViaje(v, alto: MediaQuery.sizeOf(context).height * 0.42, interactivo: true, conMiUbicacion: true),
-          const Tarjeta(
-            child: Fila(
-              icono: Icons.gps_fixed,
-              titulo: 'Compartiendo ubicación',
-              detalle: 'Cada 20 s · segundo plano activo',
-              fin: Etiqueta('En línea', C.verde),
+          if (almacen.flotaDemo)
+            const Tarjeta(
+              child: Fila(
+                icono: Icons.gps_fixed,
+                titulo: 'Compartiendo ubicación',
+                detalle: 'Cada 20 s · segundo plano activo',
+                fin: Etiqueta('En línea', C.verde),
+              ),
             ),
-          ),
           Tarjeta(
             child: Fila(
               titulo: v.destino,
@@ -189,10 +185,10 @@ class ChRuta extends StatelessWidget {
           if (v.estado == EstadoViaje.enCurso)
             BotonPrincipal('Llegué al destino', () {
               almacen.registrarLlegada(v);
-              abrir(context, ChEntrega(v.codigo));
+              abrir(context, ChEntrega(v.id));
             }, icono: Icons.place_outlined)
           else
-            BotonPrincipal('Confirmar entrega', () => abrir(context, ChEntrega(v.codigo)), icono: Icons.check),
+            BotonPrincipal('Confirmar entrega', () => abrir(context, ChEntrega(v.id)), icono: Icons.check),
         ];
       },
     );
@@ -200,13 +196,13 @@ class ChRuta extends StatelessWidget {
 }
 
 class ChProgreso extends StatelessWidget {
-  const ChProgreso(this.codigo, {super.key});
-  final String codigo;
+  const ChProgreso(this.id, {super.key});
+  final String id;
 
   static const _pasos = [
     (EstadoViaje.asignado, 'Asignado', ''),
     (EstadoViaje.aceptado, 'Aceptado', ''),
-    (EstadoViaje.enCurso, 'En curso', 'GPS activo al iniciar'),
+    (EstadoViaje.enCurso, 'En curso', ''),
     (EstadoViaje.llegada, 'Llegada al destino', ''),
     (EstadoViaje.entregado, 'Entrega confirmada', 'Con foto o firma opcional'),
     (EstadoViaje.completado, 'Finalizar viaje', 'El administrador lo revisa y lo cierra'),
@@ -217,10 +213,10 @@ class ChProgreso extends StatelessWidget {
     escucharIdioma(context);
     return Pantalla(
       titulo: 'Progreso',
-      subtitulo: '$codigo · ${tr('solo transiciones válidas')}',
+      subtitulo: '${almacen.viaje(id).codigo} · ${tr('solo transiciones válidas')}',
       atras: true,
       contenido: (context) {
-        final v = almacen.viaje(codigo);
+        final v = almacen.viaje(id);
         String detalle(EstadoViaje e, String fijo) {
           final hecho = v.historial.where((h) => h.estado == e).lastOrNull;
           if (hecho != null) return hecho.cuando;
@@ -263,7 +259,7 @@ class ChProgreso extends StatelessWidget {
           const TextoGris('Después de la llegada podrás confirmar la entrega.', centrado: true),
         ];
       case EstadoViaje.llegada:
-        return [BotonPrincipal('Confirmar entrega', () => abrir(context, ChEntrega(v.codigo)), icono: Icons.check)];
+        return [BotonPrincipal('Confirmar entrega', () => abrir(context, ChEntrega(v.id)), icono: Icons.check)];
       default:
         return [
           TextoGris(tr('Estado actual: {estado}', {'estado': v.estado.nombre}), centrado: true),
@@ -273,8 +269,8 @@ class ChProgreso extends StatelessWidget {
 }
 
 class ChEntrega extends StatefulWidget {
-  const ChEntrega(this.codigo, {super.key});
-  final String codigo;
+  const ChEntrega(this.id, {super.key});
+  final String id;
 
   @override
   State<ChEntrega> createState() => _ChEntregaState();
@@ -283,7 +279,8 @@ class ChEntrega extends StatefulWidget {
 class _ChEntregaState extends State<ChEntrega> {
   final _receptor = TextEditingController();
   final _notas = TextEditingController();
-  bool _foto = false;
+  final _firma = GlobalKey<PanelFirmaState>();
+  Uint8List? _foto;
 
   @override
   void dispose() {
@@ -292,29 +289,32 @@ class _ChEntregaState extends State<ChEntrega> {
     super.dispose();
   }
 
-  void _confirmar() {
+  Future<void> _confirmar() async {
     if (_receptor.text.trim().isEmpty) {
       aviso(context, 'Escribe el nombre de quien recibe');
       return;
     }
-    almacen.confirmarEntrega(almacen.viaje(widget.codigo), _receptor.text.trim());
+    final firma = await _firma.currentState?.imagen();
+    if (!mounted) return;
+    final nota = [_receptor.text.trim(), _notas.text.trim()].where((t) => t.isNotEmpty).join(' · ');
+    almacen.confirmarEntrega(almacen.viaje(widget.id), nota, foto: _foto, firma: firma);
     irA(context, const ChInicio());
   }
 
   @override
   Widget build(BuildContext context) {
     escucharIdioma(context);
-    final v = almacen.viaje(widget.codigo);
+    final v = almacen.viaje(widget.id);
     return Pantalla(
       titulo: 'Confirmar entrega',
       subtitulo: '${v.codigo} · ${v.destino.split(',').first}',
       atras: true,
       contenido: (context) => [
-        TablaDatos({'Carga': v.carga, 'Fecha y hora': almacen.ahora, 'Ubicación': '22.4061, -79.9647 · capturada'}),
+        TablaDatos({'Carga': v.carga, 'Fecha y hora': almacen.ahora}),
         Campo('Nombre del receptor', control: _receptor, ayuda: 'Quién recibe la carga'),
-        BotonAdjunto('Foto de entrega (opcional)', adjunto: _foto, alTocar: () => setState(() => _foto = !_foto)),
+        BotonAdjunto('Foto de entrega (opcional)', foto: _foto, alCambiar: (f) => setState(() => _foto = f)),
         const TextoGris('Firma del receptor (opcional)', tamano: 13),
-        const PanelFirma(),
+        PanelFirma(key: _firma),
         Campo('Observaciones', control: _notas, lineas: 2),
         BotonPrincipal('Confirmar entrega', _confirmar, icono: Icons.check),
       ],

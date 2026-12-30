@@ -10,7 +10,9 @@ import '../../widgets/barras.dart';
 import '../../widgets/comunes.dart';
 import '../../widgets/perfil.dart';
 import '../acceso.dart';
+import '../avisos.dart';
 import '../perfil_editar.dart';
+import '../confirmar_correo.dart';
 import 'clientes.dart';
 import 'flota.dart';
 import 'operaciones.dart';
@@ -74,6 +76,7 @@ class _AdPerfilState extends State<AdPerfil> {
           Tarjeta(
             child: Fila(inicial: iniciales(a.nombre), foto: a.foto, titulo: a.nombre, detalle: a.usuario.contacto),
           ),
+          const AvisoCorreo(),
           TablaDatos({
             'Nombre': a.nombrePila,
             'Apellidos': a.apellidos.isEmpty ? '—' : a.apellidos,
@@ -97,13 +100,16 @@ class _AdPerfilState extends State<AdPerfil> {
           ),
           const Seccion('Configuración de la empresa'),
           const SelectorIdioma(),
-          for (final e in _opciones.entries)
-            Selector(
-              e.key,
-              valor: almacen.ajustes[e.value.$1]!,
-              opciones: e.value.$2,
-              alCambiar: (v) => almacen.guardar(() => almacen.ajustes[e.value.$1] = v),
-            ),
+          const InterruptorPush(),
+          // La ubicación en vivo aún no existe: su ajuste solo se ve en la demostración.
+          if (almacen.nube == null)
+            for (final e in _opciones.entries)
+              Selector(
+                e.key,
+                valor: almacen.ajustes[e.value.$1]!,
+                opciones: e.value.$2,
+                alCambiar: (v) => almacen.guardar(() => almacen.ajustes[e.value.$1] = v),
+              ),
           BotonSecundario('Cerrar sesión', () => cerrarSesion(context), icono: Icons.logout, color: C.rojo),
         ];
       },

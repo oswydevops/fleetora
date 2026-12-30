@@ -2,13 +2,15 @@
 // pierdan al cerrarla. Todo se serializa como un único JSON con número de versión.
 import 'dart:async';
 import 'dart:convert';
+import 'dart:typed_data';
 
 import 'package:shared_preferences/shared_preferences.dart';
 
 import 'almacen.dart' show DatosFlota;
 import 'modelos.dart';
 
-const _clave = 'fleetora.datos';
+/// Los datos de la nube y los de la demostración local se guardan por separado.
+String get _clave => cuentas is ServicioCuentasLocal ? 'fleetora.datos' : 'fleetora.nube';
 
 /// Sube este número si cambia la forma de los datos guardados de manera incompatible.
 const versionDatos = 2;
@@ -30,7 +32,25 @@ Future<void> escribirDatos(Map<String, dynamic> datos) async {
   await prefs.setString(_clave, jsonEncode({'version': versionDatos, ...datos}));
 }
 
-Future<void> borrarDatos() async => (await SharedPreferences.getInstance()).remove(_clave);
+// Fotos que aún no se han podido subir, cada una con su ruta en el servidor.
+const _claveArchivo = 'fleetora.archivo.';
+
+Future<void> guardarArchivo(String ruta, Uint8List bytes) async =>
+    (await SharedPreferences.getInstance()).setString('$_claveArchivo$ruta', base64Encode(bytes));
+
+Future<Uint8List?> leerArchivo(String ruta) async {
+  final t = (await SharedPreferences.getInstance()).getString('$_claveArchivo$ruta');
+  return t == null ? null : base64Decode(t);
+}
+
+Future<void> borrarArchivo(String ruta) async => (await SharedPreferences.getInstance()).remove('$_claveArchivo$ruta');
+
+Future<void> borrarArchivos() async {
+  final prefs = await SharedPreferences.getInstance();
+  for (final k in prefs.getKeys().where((k) => k.startsWith(_claveArchivo)).toList()) {
+    await prefs.remove(k);
+  }
+}
 
 // ---------------------------------------------------------------- Modelos <-> JSON
 
@@ -45,6 +65,7 @@ Sede sedeDeJson(Map<String, dynamic>? j) => sedeDeMapa(j);
 Map<String, dynamic> choferAJson(Chofer c) => {
   'usuarioId': c.usuarioId,
   'foto': c.foto == null ? null : base64Encode(c.foto!),
+  'fotoRuta': c.fotoRuta,
   'documento': c.documento,
   'domicilio': c.domicilio == null ? null : sedeAJson(c.domicilio!),
   'nombre': c.nombre,
@@ -60,6 +81,7 @@ Chofer choferDeJson(Map<String, dynamic> j) => Chofer(
   apellidos: j['apellidos'] ?? '',
   usuarioId: j['usuarioId'],
   foto: j['foto'] == null ? null : base64Decode(j['foto']),
+  fotoRuta: j['fotoRuta'],
   documento: j['documento'] ?? '',
   domicilio: j['domicilio'] == null ? null : sedeDeJson(j['domicilio']),
   licencia: j['licencia'] ?? '',
@@ -69,6 +91,7 @@ Chofer choferDeJson(Map<String, dynamic> j) => Chofer(
 );
 
 Map<String, dynamic> clienteAJson(Cliente c) => {
+  'id': c.id,
   'nombre': c.nombre,
   'esEmpresa': c.esEmpresa,
   'telefono': c.telefono,
@@ -77,6 +100,7 @@ Map<String, dynamic> clienteAJson(Cliente c) => {
 };
 
 Cliente clienteDeJson(Map<String, dynamic> j) => Cliente(
+  id: j['id'],
   nombre: j['nombre'] ?? '',
   esEmpresa: j['esEmpresa'] ?? true,
   telefono: j['telefono'] ?? '',
@@ -85,6 +109,7 @@ Cliente clienteDeJson(Map<String, dynamic> j) => Cliente(
 );
 
 Map<String, dynamic> camionAJson(Camion c) => {
+  'id': c.id,
   'matricula': c.matricula,
   'marca': c.marca,
   'modelo': c.modelo,
@@ -98,6 +123,7 @@ Map<String, dynamic> camionAJson(Camion c) => {
 };
 
 Camion camionDeJson(Map<String, dynamic> j) => Camion(
+  id: j['id'],
   matricula: j['matricula'] ?? '',
   marca: j['marca'] ?? '',
   modelo: j['modelo'] ?? '',
@@ -125,6 +151,12 @@ Evento _eventoDeJson(Map<String, dynamic> j) => Evento(
 );
 
 Map<String, dynamic> viajeAJson(Viaje v) => {
+  'id': v.id,
+  'clienteId': v.clienteId,
+  'choferId': v.choferId,
+  'camionId': v.camionId,
+  'salidaEn': v.salidaEn?.toIso8601String(),
+  'llegadaEn': v.llegadaEn?.toIso8601String(),
   'codigo': v.codigo,
   'cliente': v.cliente,
   'origen': v.origen,
@@ -146,6 +178,12 @@ Map<String, dynamic> viajeAJson(Viaje v) => {
 };
 
 Viaje viajeDeJson(Map<String, dynamic> j) => Viaje(
+  id: j['id'],
+  clienteId: j['clienteId'],
+  choferId: j['choferId'],
+  camionId: j['camionId'],
+  salidaEn: DateTime.tryParse(j['salidaEn'] ?? ''),
+  llegadaEn: DateTime.tryParse(j['llegadaEn'] ?? ''),
   codigo: j['codigo'] ?? '',
   cliente: j['cliente'] ?? '',
   origen: j['origen'] ?? '',
@@ -167,43 +205,69 @@ Viaje viajeDeJson(Map<String, dynamic> j) => Viaje(
 );
 
 Map<String, dynamic> incidenciaAJson(Incidencia i) => {
+  'id': i.id,
   'tipo': i.tipo,
   'viaje': i.viaje,
   'descripcion': i.descripcion,
   'fecha': i.fecha,
   'estado': i.estado.name,
-  'conFoto': i.conFoto,
+  'fotoRuta': i.fotoRuta,
+  'latitud': i.latitud,
+  'longitud': i.longitud,
   'resolucion': i.resolucion,
 };
 
 Incidencia incidenciaDeJson(Map<String, dynamic> j) => Incidencia(
+  id: j['id'],
   tipo: j['tipo'] ?? '',
   viaje: j['viaje'] ?? '',
   descripcion: j['descripcion'] ?? '',
   fecha: j['fecha'] ?? '',
   estado: _enum(EstadoIncidencia.values, j['estado'], EstadoIncidencia.abierta),
-  conFoto: j['conFoto'] ?? false,
+  fotoRuta: j['fotoRuta'],
+  latitud: j['latitud'],
+  longitud: j['longitud'],
   resolucion: j['resolucion'] ?? '',
 );
 
 Map<String, dynamic> gastoAJson(Gasto g) => {
+  'id': g.id,
   'viaje': g.viaje,
   'categoria': g.categoria,
   'importe': g.importe,
   'fecha': g.fecha,
   'moneda': g.moneda,
   'descripcion': g.descripcion,
-  'conComprobante': g.conComprobante,
+  'comprobanteRuta': g.comprobanteRuta,
 };
 
 Gasto gastoDeJson(Map<String, dynamic> j) => Gasto(
+  id: j['id'],
   viaje: j['viaje'] ?? '',
   categoria: j['categoria'] ?? '',
   importe: _num(j['importe']),
   fecha: j['fecha'] ?? '',
   moneda: j['moneda'] ?? 'USD',
   descripcion: j['descripcion'] ?? '',
-  conComprobante: j['conComprobante'] ?? false,
+  comprobanteRuta: j['comprobanteRuta'],
+);
+
+Map<String, dynamic> avisoAJson(Aviso a) => {
+  'id': a.id,
+  'tipo': a.tipo,
+  'creadoEn': a.creadoEn,
+  'datos': a.datos,
+  'viajeId': a.viajeId,
+  'leido': a.leido,
+};
+
+Aviso avisoDeJson(Map<String, dynamic> j) => Aviso(
+  id: j['id'],
+  tipo: j['tipo'] ?? '',
+  creadoEn: j['creadoEn'],
+  datos: j['datos'] ?? const {},
+  viajeId: j['viajeId'],
+  leido: j['leido'] ?? false,
 );
 
 List<T> listaDeJson<T>(Object? lista, T Function(Map<String, dynamic>) deJson) => [
@@ -213,6 +277,7 @@ List<T> listaDeJson<T>(Object? lista, T Function(Map<String, dynamic>) deJson) =
 Map<String, dynamic> flotaAJson(DatosFlota f) => {
   'demo': f.demo,
   'fotoPropietario': f.fotoPropietario == null ? null : base64Encode(f.fotoPropietario!),
+  'fotoRutaPropietario': f.fotoRutaPropietario,
   'nombrePropietario': f.nombrePropietario,
   'apellidosPropietario': f.apellidosPropietario,
   'documentoPropietario': f.documentoPropietario,
@@ -222,11 +287,13 @@ Map<String, dynamic> flotaAJson(DatosFlota f) => {
   'viajes': [for (final v in f.viajes) viajeAJson(v)],
   'incidencias': [for (final i in f.incidencias) incidenciaAJson(i)],
   'gastos': [for (final g in f.gastos) gastoAJson(g)],
+  'avisos': [for (final a in f.avisos) avisoAJson(a)],
 };
 
 DatosFlota flotaDeJson(Map<String, dynamic> j) => DatosFlota(
   demo: j['demo'] ?? false,
   fotoPropietario: j['fotoPropietario'] == null ? null : base64Decode(j['fotoPropietario']),
+  fotoRutaPropietario: j['fotoRutaPropietario'],
   nombrePropietario: j['nombrePropietario'] ?? '',
   apellidosPropietario: j['apellidosPropietario'] ?? '',
   documentoPropietario: j['documentoPropietario'] ?? '',
@@ -236,4 +303,5 @@ DatosFlota flotaDeJson(Map<String, dynamic> j) => DatosFlota(
   viajes: listaDeJson(j['viajes'], viajeDeJson),
   incidencias: listaDeJson(j['incidencias'], incidenciaDeJson),
   gastos: listaDeJson(j['gastos'], gastoDeJson),
+  avisos: listaDeJson(j['avisos'], avisoDeJson),
 );

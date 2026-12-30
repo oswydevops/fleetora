@@ -6,6 +6,7 @@ import 'package:material_ui/material_ui.dart';
 import 'package:share_plus/share_plus.dart';
 import 'package:url_launcher/url_launcher.dart';
 
+import '../../datos/almacen.dart';
 import '../../datos/cuentas.dart';
 import '../../idiomas/idioma.dart';
 import '../../tema.dart';
@@ -56,6 +57,12 @@ class PantallaCompartirCodigo extends StatelessWidget {
     if (!ok && context.mounted) aviso(context, 'No se pudo abrir WhatsApp');
   }
 
+  Future<void> _porCorreo(BuildContext context) async {
+    if (await intentar(context, () => cuentas.enviarCodigo(codigo)) && context.mounted) {
+      aviso(context, tr('Código enviado a {correo}', {'correo': _usuario.correo}));
+    }
+  }
+
   Future<void> _compartir() => SharePlus.instance.share(ShareParams(text: mensaje, subject: 'Fleetora'));
 
   @override
@@ -93,6 +100,8 @@ class PantallaCompartirCodigo extends StatelessWidget {
         ),
         BotonPrincipal('Copiar', () => _copiar(context), icono: Icons.copy),
         BotonSecundario('Compartir por WhatsApp', () => _whatsapp(context), icono: Icons.chat_outlined),
+        if (almacen.nube != null && u.correo != null)
+          BotonSecundario('Enviar por correo', () => _porCorreo(context), icono: Icons.mail_outline),
         BotonSecundario('Compartir…', _compartir, icono: Icons.share_outlined),
         const Seccion('Mensaje'),
         Tarjeta(child: Text(mensaje, style: estilo(14, FontWeight.w500))),

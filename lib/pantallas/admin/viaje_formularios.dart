@@ -7,6 +7,7 @@ import '../../datos/modelos.dart';
 import '../../datos/paises.dart';
 import '../../tema.dart';
 import '../../widgets/comunes.dart';
+import '../../widgets/perfil.dart';
 import 'clientes.dart';
 import 'viajes.dart';
 
@@ -105,29 +106,29 @@ class _AdCrearViajeState extends State<AdCrearViaje> {
     if (precio < 0) return aviso(context, 'El precio no puede ser negativo');
     if (!_llegada.isAfter(_salida)) return aviso(context, 'La llegada estimada debe ser después de la salida');
 
-    final codigo = almacen.siguienteCodigo;
-    almacen.crearViaje(
-      Viaje(
-        codigo: codigo,
-        cliente: cliente,
-        tipo: _tipo,
-        origen: _origen.text.trim(),
-        destino: _destino.text.trim(),
-        salida: fechaViaje(_salida),
-        llegadaEstimada: fechaViaje(_llegada),
-        mercancia: _mercancia.text.trim(),
-        peso: peso,
-        unidad: _unidad,
-        precio: precio,
-        moneda: _moneda,
-        observaciones: _notas.text.trim(),
-      ),
+    final v = Viaje(
+      codigo: almacen.siguienteCodigo,
+      cliente: cliente,
+      tipo: _tipo,
+      origen: _origen.text.trim(),
+      destino: _destino.text.trim(),
+      salidaEn: _salida,
+      llegadaEn: _llegada,
+      salida: fechaViaje(_salida),
+      llegadaEstimada: fechaViaje(_llegada),
+      mercancia: _mercancia.text.trim(),
+      peso: peso,
+      unidad: _unidad,
+      precio: precio,
+      moneda: _moneda,
+      observaciones: _notas.text.trim(),
     );
-    aviso(context, tr('Viaje {codigo} creado', {'codigo': codigo}));
+    almacen.crearViaje(v);
+    aviso(context, tr('Viaje {codigo} creado', {'codigo': v.codigo}));
     if (asignar) {
-      Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => AdAsignar(codigo)));
+      Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => AdAsignar(v.id)));
     } else {
-      Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => AdDetalle(codigo)));
+      Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => AdDetalle(v.id)));
     }
   }
 
@@ -206,12 +207,6 @@ class _AdCrearViajeState extends State<AdCrearViaje> {
       ],
     );
   }
-}
-
-/// "09/12 06:00": el mismo formato que el resto de viajes de la app.
-String fechaViaje(DateTime d) {
-  String dos(int n) => n.toString().padLeft(2, '0');
-  return '${dos(d.day)}/${dos(d.month)} ${dos(d.hour)}:${dos(d.minute)}';
 }
 
 /// Dato fijo con el mismo aspecto que un campo apagado.
@@ -316,30 +311,30 @@ class _Opcion extends StatelessWidget {
 }
 
 class AdAsignar extends StatefulWidget {
-  const AdAsignar(this.codigo, {super.key});
-  final String codigo;
+  const AdAsignar(this.id, {super.key});
+  final String id;
 
   @override
   State<AdAsignar> createState() => _AdAsignarState();
 }
 
 class _AdAsignarState extends State<AdAsignar> {
-  String? _chofer;
-  String? _camion;
+  Chofer? _chofer;
+  Camion? _camion;
 
   void _confirmar() {
     if (_chofer == null || _camion == null) {
       aviso(context, 'Elige un chofer y un camión disponibles');
       return;
     }
-    almacen.asignar(almacen.viaje(widget.codigo), _chofer!, _camion!);
-    Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => AdDetalle(widget.codigo)));
+    almacen.asignar(almacen.viaje(widget.id), _chofer!, _camion!);
+    Navigator.of(context).pushReplacement(MaterialPageRoute<void>(builder: (_) => AdDetalle(widget.id)));
   }
 
   @override
   Widget build(BuildContext context) {
     escucharIdioma(context);
-    final v = almacen.viaje(widget.codigo);
+    final v = almacen.viaje(widget.id);
     return Pantalla(
       titulo: 'Asignar viaje',
       subtitulo: '${v.codigo} · ${v.cliente}',
@@ -366,7 +361,7 @@ class _AdAsignarState extends State<AdAsignar> {
     final ocupado = almacen.choferOcupado(c.completo);
     final libre = c.activo && !ocupado;
     return _Opcion(
-      elegida: _chofer == c.completo,
+      elegida: _chofer == c,
       titulo: c.completo,
       detalle: switch (c.estado) {
         EstadoCuenta.pendiente => 'Aún no ha activado su cuenta',
@@ -378,26 +373,26 @@ class _AdAsignarState extends State<AdAsignar> {
         EstadoCuenta.inactiva => const Etiqueta('Inactivo', C.plata),
         EstadoCuenta.activa => ocupado ? const Etiqueta('En viaje', C.durazno) : const Etiqueta('Disponible', C.verde),
       },
-      alTocar: libre ? () => setState(() => _chofer = c.completo) : null,
+      alTocar: libre ? () => setState(() => _chofer = c) : null,
     );
   }
 
   Widget _cam(Camion c) {
     final libre = c.estado == EstadoCamion.disponible;
     return _Opcion(
-      elegida: _camion == c.matricula,
+      elegida: _camion == c,
       titulo: c.matricula,
       detalle:
           '${c.marca} ${c.modelo} · ${numero(c.capacidad)} ${c.unidad} · ${tr(libre ? 'Disponible para asignar' : 'No se puede asignar')}',
       etiqueta: Etiqueta(c.estado.nombre, c.estado.color),
-      alTocar: libre ? () => setState(() => _camion = c.matricula) : null,
+      alTocar: libre ? () => setState(() => _camion = c) : null,
     );
   }
 }
 
 class AdCancelar extends StatefulWidget {
-  const AdCancelar(this.codigo, {super.key});
-  final String codigo;
+  const AdCancelar(this.id, {super.key});
+  final String id;
 
   @override
   State<AdCancelar> createState() => _AdCancelarState();
@@ -418,7 +413,7 @@ class _AdCancelarState extends State<AdCancelar> {
       aviso(context, 'El detalle del motivo es obligatorio');
       return;
     }
-    almacen.cancelar(almacen.viaje(widget.codigo), '$_motivo: ${_detalle.text.trim()}');
+    almacen.cancelar(almacen.viaje(widget.id), '$_motivo: ${_detalle.text.trim()}');
     irA(context, const AdViajes());
   }
 
@@ -427,7 +422,7 @@ class _AdCancelarState extends State<AdCancelar> {
     escucharIdioma(context);
     return Pantalla(
       titulo: 'Cancelar viaje',
-      subtitulo: '${widget.codigo} · ${almacen.viaje(widget.codigo).cliente}',
+      subtitulo: '${almacen.viaje(widget.id).codigo} · ${almacen.viaje(widget.id).cliente}',
       atras: true,
       contenido: (context) => [
         const Tarjeta(
@@ -455,40 +450,33 @@ class _AdCancelarState extends State<AdCancelar> {
 }
 
 class AdRevisar extends StatelessWidget {
-  const AdRevisar(this.codigo, {super.key});
-  final String codigo;
+  const AdRevisar(this.id, {super.key});
+  final String id;
 
   @override
   Widget build(BuildContext context) {
     escucharIdioma(context);
-    final v = almacen.viaje(codigo);
-    final gastos = almacen.totalGastos(codigo);
+    final v = almacen.viaje(id);
+    final gastos = almacen.totalGastos(v);
     final entrega = v.historial.where((e) => e.estado == EstadoViaje.entregado).lastOrNull;
     return Pantalla(
       titulo: 'Revisar y cerrar',
-      subtitulo: '$codigo · ${v.cliente}',
+      subtitulo: '${v.codigo} · ${v.cliente}',
       atras: true,
       accion: const Etiqueta('Entrega confirmada', C.morado),
       contenido: (context) => [
-        const Tarjeta(
-          child: Fila(
-            icono: Icons.photo_camera_outlined,
-            titulo: 'Foto de la entrega',
-            detalle: 'Evidencia (simulada)',
-          ),
-        ),
-        Tarjeta(
-          child: Fila(icono: Icons.draw_outlined, titulo: 'Firma del receptor', detalle: v.cliente),
-        ),
+        FotoGuardada('Foto de la entrega', almacen.rutaEntrega(v, 'entrega')),
+        FotoGuardada('Firma del receptor', almacen.rutaEntrega(v, 'firma'), vacia: 'Sin firma'),
         TablaDatos({
           'Entregado': entrega?.cuando ?? '—',
-          'Ubicación': '${v.destino.split(',').first} · 23.1360, -81.2860',
+          'Recibió': (entrega?.nota ?? '').isEmpty ? '—' : entrega!.nota,
+          'Destino': v.destino,
           'Chofer': v.chofer ?? '—',
         }),
         const Seccion('Resumen económico'),
         TablaDatos({
           'Precio del servicio': '${numero(v.precio)} ${v.moneda}',
-          tr('Gastos registrados ({n})', {'n': almacen.gastosDe(codigo).length}): '${numero(gastos)} ${v.moneda}',
+          tr('Gastos registrados ({n})', {'n': almacen.gastosDe(v).length}): '${numero(gastos)} ${v.moneda}',
           'Rentabilidad estimada': '${numero(v.precio - gastos)} ${v.moneda}',
         }),
         const TextoGris('Estimación simple: no incluye salarios, depreciación ni costos indirectos.'),

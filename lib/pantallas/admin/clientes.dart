@@ -84,16 +84,14 @@ class _AdClienteFormState extends State<AdClienteForm> {
       aviso(context, 'Ya existe un cliente con ese nombre');
       return;
     }
-    almacen.guardar(() {
-      final destino = c ?? Cliente(nombre: '');
-      destino
+    almacen.guardarCliente(
+      (c ?? Cliente(nombre: ''))
         ..nombre = nombre
         ..telefono = _telefono.text.trim()
         ..correo = _correo.text.trim()
         ..direccion = _direccion.text.trim()
-        ..esEmpresa = _empresa;
-      if (c == null) almacen.clientes.add(destino);
-    });
+        ..esEmpresa = _empresa,
+    );
     volver(context);
   }
 
@@ -149,7 +147,7 @@ class AdClienteFicha extends StatelessWidget {
         for (final v in almacen.viajes.where((v) => v.cliente == cliente.nombre && !v.archivado))
           TarjetaViaje(
             v,
-            alTocar: () => abrir(context, AdDetalle(v.codigo)),
+            alTocar: () => abrir(context, AdDetalle(v.id)),
             pie: v.chofer == null ? 'Sin asignar' : '${v.chofer} · ${v.camion}',
           ),
       ],
